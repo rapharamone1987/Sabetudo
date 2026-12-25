@@ -1,0 +1,1962 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Sabe Tudo — Tabuleiro Digital Multiplayer</title>
+  <script src="https://unpkg.com/mqtt@4.3.7/dist/mqtt.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="perguntas.js"></script>
+  <style>
+    :root {
+      --bg: #070d19;
+      --bg-grad: radial-gradient(circle at 80% 0%, #0f2f38 0%, #091224 45%, #070d19 100%);
+      --surface: #111b2e;
+      --surface-2: #1b2840;
+      --surface-3: #243452;
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #10b981;
+      --primary-dark: #0f766e;
+      --teal: #14b8a6;
+      --danger: #ef4444;
+      --warn: #f59e0b;
+      --radius: 18px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg-grad);
+      background-color: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.45;
+      overflow-x: hidden;
+    }
+
+    .hidden { display: none !important; }
+
+    /* ===== HEADER ===== */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(7, 13, 25, 0.9);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-logo {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #34d399, var(--primary-dark));
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+      font-size: 16px;
+      color: #022c22;
+      box-shadow: 0 4px 16px rgba(16, 185, 129, 0.35);
+    }
+
+    .brand h1 { font-size: 17px; font-weight: 900; letter-spacing: -0.02em; }
+    .brand small { display: block; font-size: 11px; color: var(--muted); }
+
+    .status-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .badge.online { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.45); }
+    .badge.connecting { color: #fcd34d; border-color: rgba(245, 158, 11, 0.45); }
+    .badge.offline { color: #fca5a5; border-color: rgba(239, 68, 68, 0.55); cursor: pointer; }
+    .badge.wake { color: #5eead4; border-color: rgba(20, 184, 166, 0.4); }
+    .badge.clickable { cursor: pointer; }
+
+    /* ===== LAYOUT ===== */
+    main {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 16px 14px 44px;
+    }
+
+    .card {
+      background: linear-gradient(180deg, rgba(27, 40, 64, 0.55) 0%, rgba(17, 27, 46, 0.92) 100%);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      margin-bottom: 16px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+    }
+
+    .card h2 { font-size: 18px; font-weight: 800; margin-bottom: 6px; display: flex; align-items: center; gap: 8px; }
+    .card p.desc { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+
+    /* ===== BUTTONS & INPUTS ===== */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 13px 16px;
+      border-radius: 13px;
+      border: 1px solid transparent;
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: transform 0.12s ease, opacity 0.15s ease, box-shadow 0.15s ease;
+      color: var(--text);
+      background: var(--surface-2);
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.48; cursor: not-allowed; }
+    .btn-primary {
+      background: linear-gradient(135deg, #34d399, var(--primary-dark));
+      color: #022c22;
+      box-shadow: 0 6px 20px rgba(16, 185, 129, 0.28);
+    }
+    .btn-secondary { background: var(--surface-2); border-color: var(--border); }
+    .btn-danger { background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.45); color: #fecaca; }
+    .btn-warn { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.45); color: #fde68a; }
+    .btn-sm { width: auto; padding: 8px 12px; font-size: 13px; border-radius: 10px; }
+
+    .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .btn-row > .btn { flex: 1; min-width: 125px; }
+
+    input[type="text"], input[type="tel"] {
+      width: 100%;
+      padding: 14px;
+      border-radius: 13px;
+      border: 1px solid var(--border);
+      background: #081020;
+      color: var(--text);
+      font-size: 16px;
+      outline: none;
+    }
+    input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2); }
+
+    .code-input {
+      text-align: center;
+      font-size: 32px !important;
+      font-weight: 900;
+      letter-spacing: 0.32em;
+      margin-bottom: 12px;
+    }
+
+    .alert {
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      margin-bottom: 12px;
+      border: 1px solid;
+    }
+    .alert-danger { background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.45); color: #fecaca; }
+    .alert-info { background: rgba(20, 184, 166, 0.15); border-color: rgba(20, 184, 166, 0.4); color: #99f6e4; }
+
+    /* ===== HOME HERO ===== */
+    .home-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 720px) {
+      .home-grid { grid-template-columns: 1fr; }
+    }
+
+    .pill-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 8px;
+    }
+    .cat-pill-tag {
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    /* ===== LOBBY ===== */
+    .room-banner {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 18px;
+      align-items: center;
+    }
+    @media (max-width: 640px) {
+      .room-banner { grid-template-columns: 1fr; text-align: center; }
+      .qr-box { margin: 0 auto; }
+    }
+
+    .room-code-big {
+      font-size: clamp(42px, 9vw, 68px);
+      font-weight: 900;
+      letter-spacing: 0.18em;
+      color: #34d399;
+      line-height: 1.05;
+      margin: 6px 0;
+      text-shadow: 0 4px 20px rgba(16, 185, 129, 0.3);
+    }
+
+    .qr-box {
+      background: #ffffff;
+      padding: 10px;
+      border-radius: 16px;
+      width: 170px;
+      height: 170px;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .player-list { display: grid; gap: 9px; margin: 12px 0; }
+    .player-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 14px;
+      border-radius: 13px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .player-item.active-turn {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.3);
+      background: rgba(16, 185, 129, 0.12);
+    }
+    .player-left { display: flex; align-items: center; gap: 10px; }
+    .pawn-dot {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      border: 2px solid rgba(255, 255, 255, 0.85);
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 900;
+      color: #fff;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+    }
+    .player-meta { font-size: 12px; color: var(--muted); }
+    .score-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.18);
+      color: #6ee7b7;
+      font-weight: 800;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    /* ===== GAME LAYOUT (BOARD + PANEL) ===== */
+    .game-layout {
+      display: grid;
+      grid-template-columns: 1.25fr 0.95fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 900px) {
+      .game-layout { grid-template-columns: 1fr; }
+    }
+
+    body.tv-mode main { max-width: 1440px; }
+    body.tv-mode .game-layout { grid-template-columns: 1.35fr 1fr; gap: 20px; }
+    body.tv-mode .q-text { font-size: clamp(24px, 2.4vw, 36px); }
+
+    /* ===== DIGITAL BOARD (TABULEIRO CONFIGURÁVEL) ===== */
+    .board-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .board-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 7px;
+      background: #081020;
+      padding: 10px;
+      border-radius: 16px;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+    }
+    @media (max-width: 500px) {
+      .board-grid { gap: 5px; padding: 7px; }
+    }
+
+    .tile {
+      position: relative;
+      min-height: 56px;
+      border-radius: 11px;
+      padding: 4px 5px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      overflow: hidden;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    @media (max-width: 500px) {
+      .tile { min-height: 46px; padding: 3px 4px; border-radius: 8px; }
+    }
+    .size-selector {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin: 8px 0 14px;
+    }
+    .last-feedback-banner {
+      background: rgba(30, 41, 59, 0.85);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--primary);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      font-size: 13px;
+      color: var(--text);
+    }
+    .last-feedback-banner.wrong { border-left-color: var(--danger); }
+    .last-feedback-banner small { display: block; color: #a7f3d0; margin-top: 3px; font-weight: 700; }
+
+    .tile.target-tile {
+      transform: scale(1.06);
+      z-index: 5;
+      box-shadow: 0 0 0 3px #ffffff, 0 0 20px rgba(52, 211, 153, 0.85);
+      animation: pulseTile 1.2s infinite alternate;
+    }
+
+    @keyframes pulseTile {
+      from { box-shadow: 0 0 0 2px #fff, 0 0 12px rgba(52, 211, 153, 0.6); }
+      to { box-shadow: 0 0 0 4px #fde047, 0 0 24px rgba(253, 224, 71, 0.9); }
+    }
+
+    .tile-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+      font-weight: 900;
+      color: rgba(255, 255, 255, 0.92);
+    }
+
+    .tile-ico { font-size: 14px; line-height: 1; }
+    .tile-name {
+      font-size: 9px;
+      font-weight: 800;
+      color: rgba(255, 255, 255, 0.9);
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    @media (max-width: 440px) {
+      .tile-name { display: none; }
+    }
+
+    .tile-pawns {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 3px;
+      align-items: center;
+      margin-top: 2px;
+      min-height: 20px;
+    }
+
+    .board-pawn {
+      width: 21px;
+      height: 21px;
+      border-radius: 50%;
+      border: 2px solid #ffffff;
+      display: grid;
+      place-items: center;
+      font-size: 10px;
+      font-weight: 900;
+      color: #fff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+    }
+    .board-pawn.is-active {
+      transform: scale(1.18);
+      box-shadow: 0 0 0 2px #fde047, 0 3px 10px rgba(0, 0, 0, 0.7);
+    }
+
+    .board-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .legend-item { display: inline-flex; align-items: center; gap: 4px; background: var(--surface-2); padding: 3px 8px; border-radius: 999px; }
+
+    /* ===== DICE ===== */
+    .dice-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      padding: 16px 10px;
+      background: rgba(8, 16, 32, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      margin-bottom: 12px;
+    }
+
+    .dice-cube {
+      width: 78px;
+      height: 78px;
+      border-radius: 18px;
+      background: linear-gradient(145deg, #ffffff, #e2e8f0);
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45), inset 0 -4px 8px rgba(15, 23, 42, 0.18);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      padding: 12px;
+      gap: 4px;
+      transition: transform 0.25s ease;
+    }
+    .dice-cube.rolling {
+      animation: diceShake 0.45s infinite;
+    }
+    @keyframes diceShake {
+      0% { transform: rotate(0deg) scale(1); }
+      25% { transform: rotate(16deg) scale(1.1); }
+      50% { transform: rotate(-16deg) scale(0.95); }
+      75% { transform: rotate(12deg) scale(1.08); }
+      100% { transform: rotate(0deg) scale(1); }
+    }
+    .pip {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #0f172a;
+      margin: auto;
+      opacity: 0;
+    }
+    .pip.on { opacity: 1; }
+
+    /* ===== QUESTION BOX & TIMER ===== */
+    .question-box {
+      background: linear-gradient(160deg, #16233b, #0c1425);
+      border: 1px solid rgba(20, 184, 166, 0.4);
+      border-radius: 16px;
+      padding: 16px;
+    }
+
+    .q-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+
+    .q-pill {
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      background: rgba(255, 255, 255, 0.13);
+    }
+
+    .timer-bar-wrap {
+      height: 7px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+    .timer-bar-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #10b981, #f59e0b, #ef4444);
+      transition: width 0.25s linear;
+    }
+
+    .q-text {
+      font-size: clamp(18px, 3.8vw, 25px);
+      font-weight: 800;
+      line-height: 1.32;
+      margin: 10px 0 14px;
+    }
+
+    .hint-box {
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.42);
+      color: #fde68a;
+      padding: 11px 13px;
+      border-radius: 12px;
+      font-size: 13px;
+      margin-bottom: 12px;
+    }
+
+    .answer-box {
+      background: rgba(16, 185, 129, 0.16);
+      border: 1px solid rgba(16, 185, 129, 0.55);
+      color: #a7f3d0;
+      padding: 13px 15px;
+      border-radius: 12px;
+      font-size: 17px;
+      font-weight: 800;
+      margin-bottom: 12px;
+    }
+
+    .anti-spoiler {
+      background: rgba(148, 163, 184, 0.12);
+      border: 1px dashed var(--border);
+      color: var(--muted);
+      padding: 11px 13px;
+      border-radius: 12px;
+      font-size: 13px;
+      text-align: center;
+      margin-bottom: 12px;
+    }
+
+    .cat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 9px;
+      margin-top: 10px;
+    }
+    .cat-btn {
+      padding: 13px 10px;
+      border-radius: 13px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #fff;
+      font-weight: 800;
+      font-size: 14px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+    }
+    .cat-btn:active { transform: scale(0.97); }
+
+    /* ===== VICTORY ===== */
+    .victory-box {
+      text-align: center;
+      padding: 28px 18px;
+    }
+    .victory-trophy { font-size: 64px; margin-bottom: 8px; }
+    .victory-name { font-size: clamp(26px, 6vw, 40px); font-weight: 900; color: #fde047; margin-bottom: 6px; }
+
+    /* ===== MODAL ===== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.84);
+      backdrop-filter: blur(6px);
+      display: grid;
+      place-items: center;
+      padding: 16px;
+      z-index: 100;
+    }
+    .modal {
+      width: 100%;
+      max-width: 440px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      max-height: 92vh;
+      overflow-y: auto;
+    }
+    .modal h3 { font-size: 18px; margin-bottom: 10px; }
+    .field-label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin: 12px 0 6px; text-transform: uppercase; letter-spacing: 0.05em; }
+
+    .age-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .chip {
+      padding: 10px 6px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #081020;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+    }
+    .chip.selected { background: rgba(16, 185, 129, 0.22); border-color: var(--primary); color: #6ee7b7; }
+
+    .color-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .color-swatch {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 3px solid transparent;
+      cursor: pointer;
+    }
+    .color-swatch.selected { border-color: #fff; transform: scale(1.12); box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.5); }
+
+    /* ===== RULES MODAL & ORDER BANNER ===== */
+    .rules-list { display: grid; gap: 10px; margin: 12px 0; }
+    .rule-item {
+      background: #081020;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 13px;
+      font-size: 13px;
+    }
+    .rule-item strong { display: block; color: #6ee7b7; margin-bottom: 3px; font-size: 14px; }
+
+    .order-banner {
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      font-size: 13px;
+    }
+    .order-banner-title { font-weight: 800; color: #6ee7b7; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+    .order-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .order-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .order-chip.first { border-color: #fde047; color: #fde047; }
+    .order-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+    /* ===== TOAST ===== */
+    #toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0f172a;
+      color: #fff;
+      border: 1px solid var(--primary);
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 700;
+      z-index: 200;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+      max-width: 92vw;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-logo">ST</div>
+      <div>
+        <h1>Sabe Tudo</h1>
+        <small id="question-count-label">Carregando banco...</small>
+      </div>
+    </div>
+    <div class="status-group">
+      <span class="badge clickable" onclick="openRulesModal()">📖 Regras</span>
+      <span id="sound-badge" class="badge clickable" onclick="toggleSound()">🔊 Som</span>
+      <span id="wake-badge" class="badge wake hidden">🔒 Tela ativa</span>
+      <span id="mqtt-badge" class="badge connecting" onclick="manualReconnect()">🟡 Conectando (EMQX)...</span>
+    </div>
+  </header>
+
+  <main>
+    <div id="missing-db-alert" class="alert alert-danger hidden">
+      <strong>⚠️ Banco de perguntas não encontrado!</strong> Suba o arquivo <code>perguntas.js</code> junto com o <code>index.html</code> no GitHub.
+    </div>
+
+    <!-- ===== HOME VIEW ===== -->
+    <section id="view-home">
+      <div class="home-grid">
+        <div class="card">
+          <h2>🚪 Entrar em uma Sala</h2>
+          <p class="desc">Digite o código de 4 dígitos exibido na TV ou no celular do anfitrião para jogar no seu aparelho.</p>
+          <input id="join-code-input" class="code-input" type="tel" maxlength="4" inputmode="numeric" placeholder="0000" />
+          <div id="join-status" class="alert alert-info hidden"></div>
+          <button id="btn-join-room" class="btn btn-primary" onclick="startJoinFlow()">Entrar na Sala</button>
+        </div>
+
+        <div class="card">
+          <h2>🎲 Criar Nova Partida</h2>
+          <p class="desc">Tabuleiro digital configurável (36, 60 ou 90 casas), dado animado sincronizado, cronômetro e perguntas calibradas por idade.</p>
+          <div class="btn-row" style="margin-bottom: 12px;">
+            <button class="btn btn-primary" onclick="createRoom(false)">📱 Criar no Celular</button>
+            <button class="btn btn-secondary" onclick="createRoom(true)">📺 Criar Modo TV (16:9)</button>
+          </div>
+          <div style="border-top: 1px solid var(--border); padding-top: 12px;">
+            <small style="color: var(--muted); font-weight: 700; text-transform: uppercase;">6 Categorias • 6 Faixas Etárias</small>
+            <div class="pill-wrap" id="home-cat-pills"></div>
+            <button class="btn btn-secondary btn-sm" style="margin-top:12px; width:100%;" onclick="openRulesModal()">📖 Como Jogar / Instruções</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== LOBBY VIEW ===== -->
+    <section id="view-lobby" class="hidden">
+      <div class="card">
+        <div class="room-banner">
+          <div>
+            <small style="color: var(--muted); font-weight: 700; text-transform: uppercase;">Código da Sala</small>
+            <div id="lobby-room-code" class="room-code-big">0000</div>
+            <p class="desc" style="margin-bottom: 12px;">Escaneie o QR Code ou digite os 4 dígitos no celular. Quem chegar primeiro à <strong id="lobby-goal-text">casa 60</strong> vence!</p>
+            <div class="btn-row">
+              <button class="btn btn-secondary btn-sm" onclick="copyInviteLink()">📋 Copiar Link</button>
+              <button class="btn btn-secondary btn-sm" onclick="shareWhatsApp()">💬 WhatsApp</button>
+              <button class="btn btn-secondary btn-sm" onclick="toggleTvMode()">📺 Modo TV</button>
+              <button class="btn btn-secondary btn-sm" onclick="toggleFullscreen()">⛶ Tela Cheia</button>
+            </div>
+          </div>
+          <div class="qr-box"><div id="qrcode"></div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div id="lobby-size-wrap" style="margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border);">
+          <small style="color: var(--muted); font-weight: 700; text-transform: uppercase;">Tamanho do Tabuleiro</small>
+          <div id="lobby-size-selector" class="size-selector">
+            <button type="button" class="chip" data-size="36" onclick="setBoardSize(36)">⚡ 36 casas<br><span style="font-size:11px;font-weight:500;color:var(--muted);">Rápida</span></button>
+            <button type="button" class="chip selected" data-size="60" onclick="setBoardSize(60)">🎲 60 casas<br><span style="font-size:11px;font-weight:500;color:var(--muted);">Clássica</span></button>
+            <button type="button" class="chip" data-size="90" onclick="setBoardSize(90)">🏔️ 90 casas<br><span style="font-size:11px;font-weight:500;color:var(--muted);">Maratona</span></button>
+          </div>
+          <div id="lobby-size-guest-label" class="hidden" style="font-size:13px; color:#6ee7b7; font-weight:700; margin-top:4px;"></div>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <h2>👥 Jogadores na Mesa (<span id="lobby-player-count">0</span>)</h2>
+          <button id="btn-add-local" class="btn btn-secondary btn-sm hidden" onclick="openSetupModal('local')">+ Jogador Local</button>
+        </div>
+        <div id="lobby-players" class="player-list"></div>
+        <div class="btn-row" style="margin-top: 14px;">
+          <button id="btn-start-game" class="btn btn-primary hidden" onclick="startGame()">▶️ Iniciar no Tabuleiro</button>
+          <button class="btn btn-danger btn-sm" onclick="leaveRoom()">Sair da Sala</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== GAME VIEW (TABULEIRO + CONTROLES) ===== -->
+    <section id="view-game" class="hidden">
+      <div class="game-layout">
+        <!-- COLUNA ESQUERDA: TABULEIRO VISUAL -->
+        <div class="card">
+          <div class="board-header">
+            <div>
+              <h2>🗺️ Tabuleiro Sabe Tudo</h2>
+              <small style="color: var(--muted);">Sala <strong id="game-room-code">0000</strong> • Meta: Casa <strong id="game-goal-num">60</strong> 🏆</small>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button class="btn btn-secondary btn-sm" onclick="toggleTvMode()">📺 TV</button>
+              <button class="btn btn-secondary btn-sm" onclick="toggleFullscreen()">⛶</button>
+              <button id="btn-back-lobby" class="btn btn-secondary btn-sm hidden" onclick="returnToLobby()">👥 Lobby</button>
+            </div>
+          </div>
+
+          <div id="board-grid" class="board-grid"></div>
+
+          <div class="board-legend">
+            <span class="legend-item">⭐ Coringa = Escolhe categoria</span>
+            <span class="legend-item">⚡ Bônus = +1 casa se acertar</span>
+            <span class="legend-item">🏆 Casa <span id="legend-goal-num">60</span> = Campeão!</span>
+          </div>
+        </div>
+
+        <!-- COLUNA DIREITA: VEZ, DADO, PERGUNTA E PLACAR -->
+        <div>
+          <!-- BANNER DA VEZ -->
+          <div class="card" id="turn-card">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px;">
+              <div style="display:flex; align-items:center; gap:10px;">
+                <span id="turn-pawn" class="pawn-dot" style="width:32px;height:32px;font-size:14px;"></span>
+                <div>
+                  <small style="color:var(--muted); display:block;">Vez de jogar</small>
+                  <strong id="turn-name" style="font-size:19px;">—</strong>
+                </div>
+              </div>
+              <div style="text-align:right;">
+                <span id="turn-age" class="badge">—</span>
+                <div style="font-size:12px; color:#6ee7b7; font-weight:800; margin-top:4px;" id="turn-pos-label">Casa 0 / 60</div>
+              </div>
+            </div>
+
+            <!-- BANNER DE ORDEM SORTEADA -->
+            <div id="order-drawn-banner" class="order-banner hidden">
+              <div class="order-banner-title">🎲 Ordem de início sorteada!</div>
+              <div id="order-drawn-chips" class="order-chips"></div>
+            </div>
+
+            <!-- RESULTADO DA ÚLTIMA RODADA (MOSTRA RESPOSTA NO FINAL) -->
+            <div id="last-feedback-banner" class="last-feedback-banner hidden">
+              <div id="last-feedback-text"></div>
+              <small id="last-feedback-answer"></small>
+            </div>
+
+            <!-- SUBFASE 1: ROLAR DADO -->
+            <div id="subphase-roll">
+              <div class="dice-stage">
+                <div id="dice-cube" class="dice-cube">
+                  <span class="pip"></span><span class="pip"></span><span class="pip"></span>
+                  <span class="pip"></span><span class="pip on"></span><span class="pip"></span>
+                  <span class="pip"></span><span class="pip"></span><span class="pip"></span>
+                </div>
+                <div id="dice-caption" style="font-size:14px; font-weight:700; color:var(--muted); text-align:center;">
+                  Role o dado para avançar no tabuleiro!
+                </div>
+              </div>
+              <button id="btn-roll-dice" class="btn btn-primary" onclick="requestRollDice()">🎲 Rolar Dado</button>
+            </div>
+
+            <!-- SUBFASE 2: ESCOLHER CATEGORIA (CASA CORINGA) -->
+            <div id="subphase-choose-cat" class="hidden">
+              <div class="alert alert-info" id="wildcard-msg">
+                ⭐ Casa Coringa! Escolha qual categoria responder para confirmar a jogada:
+              </div>
+              <div id="cat-grid" class="cat-grid"></div>
+            </div>
+
+            <!-- SUBFASE 3: PERGUNTA ATIVA -->
+            <div id="subphase-question" class="hidden">
+              <div class="question-box">
+                <div class="q-header">
+                  <span id="q-tile-pill" class="q-pill">Casa 0</span>
+                  <span id="q-category-pill" class="q-pill">Categoria</span>
+                  <span id="q-timer-pill" class="q-pill">⏱️ 30s</span>
+                </div>
+
+                <div class="timer-bar-wrap">
+                  <div id="timer-bar-fill" class="timer-bar-fill"></div>
+                </div>
+
+                <div id="q-text" class="q-text">—</div>
+
+                <div id="q-hint-box" class="hint-box hidden"></div>
+                <div id="q-answer-box" class="answer-box hidden"></div>
+                <div id="q-antisp-box" class="anti-spoiler hidden"></div>
+
+                <div class="btn-row" style="margin-bottom:10px;">
+                  <button class="btn btn-warn btn-sm" onclick="requestToggleHint()">💡 Dica</button>
+                  <button class="btn btn-secondary btn-sm" onclick="requestSwapQuestion()">🔄 Trocar</button>
+                  <button id="btn-reveal-answer" class="btn btn-secondary btn-sm" onclick="requestLocalPeek()">👁️ Espiar (Só aqui)</button>
+                  <button id="btn-broadcast-answer" class="btn btn-secondary btn-sm hidden" onclick="requestBroadcastAnswer()">📢 Mostrar p/ Todos</button>
+                </div>
+
+                <div id="host-judge-controls" class="btn-row hidden">
+                  <button class="btn btn-primary" onclick="requestAnswerResult(true)">✅ Acertou (Fica na casa)</button>
+                  <button class="btn btn-danger" onclick="requestAnswerResult(false)">❌ Errou (Volta)</button>
+                </div>
+                <div id="guest-judge-wait" class="anti-spoiler hidden">
+                  ⚖️ Aguardando o anfitrião validar se acertou ou errou...
+                </div>
+              </div>
+            </div>
+
+            <!-- SUBFASE 4: VITÓRIA -->
+            <div id="subphase-victory" class="hidden">
+              <div class="victory-box">
+                <div class="victory-trophy">🏆</div>
+                <div class="victory-name" id="victory-winner-name">Campeão!</div>
+                <p class="desc" id="victory-desc">Chegou à casa final e venceu o Sabe Tudo!</p>
+                <div class="btn-row" style="margin-top:16px;">
+                  <button id="btn-play-again" class="btn btn-primary hidden" onclick="restartMatch()">🔄 Jogar Novamente</button>
+                  <button class="btn btn-secondary" onclick="leaveRoom()">Sair da Sala</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- PLACAR -->
+          <div class="card">
+            <h2>🏆 Posição no Tabuleiro</h2>
+            <p class="desc" id="remaining-pool-info">Usadas nesta partida: 0 perguntas</p>
+            <div id="game-scoreboard" class="player-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL DE CADASTRO -->
+  <div id="modal-setup" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3 id="setup-title">Entrar na Sala</h3>
+      <label class="field-label" for="setup-name">Seu Nome</label>
+      <input id="setup-name" type="text" maxlength="20" placeholder="Ex: Rafael, Bruno, Filipe..." />
+
+      <label class="field-label">Faixa Etária (calibra as perguntas)</label>
+      <div id="setup-age-grid" class="age-grid"></div>
+
+      <label class="field-label">Cor do Peão no Tabuleiro</label>
+      <div id="setup-colors" class="color-row"></div>
+
+      <div id="setup-sync-msg" class="alert alert-info hidden" style="margin-top:12px;"></div>
+
+      <div class="btn-row" style="margin-top: 16px;">
+        <button class="btn btn-secondary" onclick="closeSetupModal()">Cancelar</button>
+        <button id="btn-setup-submit" class="btn btn-primary" onclick="submitSetupForm()">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL DE INSTRUÇÕES / REGRAS -->
+  <div id="modal-rules" class="modal-backdrop hidden" onclick="if(event.target===this) closeRulesModal()">
+    <div class="modal" style="max-width: 520px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <h3 style="margin:0;">📖 Como Jogar — Sabe Tudo</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeRulesModal()">✕</button>
+      </div>
+      <p class="desc" style="margin-bottom:10px;">Jogo de tabuleiro digital calibrado por faixa etária para crianças, jovens e adultos jogarem juntos na mesma mesa.</p>
+
+      <div class="rules-list">
+        <div class="rule-item">
+          <strong>1. Objetivo do Jogo 🏆</strong>
+          Seja o primeiro jogador a alcançar e acertar a pergunta da <b>Casa Final (36, 60 ou 90, escolhida no Lobby)</b>.
+        </div>
+        <div class="rule-item">
+          <strong>2. Ordem por Sorteio 🎲</strong>
+          Ao iniciar a partida, o jogo sorteia automaticamente a ordem dos jogadores para que ninguém tenha vantagem por entrar primeiro.
+        </div>
+        <div class="rule-item">
+          <strong>3. Calibração por Idade 🎯</strong>
+          Cada participante informa sua faixa etária ao entrar. Na sua vez, a pergunta sorteada sempre respeita a dificuldade da sua idade.
+        </div>
+        <div class="rule-item">
+          <strong>4. Como funciona a Rodada 🔄</strong>
+          O jogador da vez rola o dado (1 a 6), o peão vai até a casa sorteada e o jogador responde em voz alta dentro de <b>30 segundos</b>.
+        </div>
+        <div class="rule-item">
+          <strong>5. Validação Exclusiva do Anfitrião ⚖️</strong>
+          Apenas o <b>Anfitrião</b> tem os botões <b>✅ Acertou</b> e <b>❌ Errou</b>. Se acertar, o peão confirma a nova casa; se errar, volta para a casa anterior e passa a vez.
+        </div>
+        <div class="rule-item">
+          <strong>6. Casas Especiais & Anti-Cola ⭐⚡🙈</strong>
+          • <b>⭐ Coringa (casas terminadas em 7):</b> escolha a categoria que preferir.<br/>
+          • <b>⚡ Bônus (casas 14, 24, 34...):</b> acertou, ganha +1 casa extra!<br/>
+          • <b>🙈 Anti-Cola Real:</b> quando o anfitrião toca em <b>👁️ Espiar (Só aqui)</b>, a resposta aparece <b>apenas na tela dele</b> — quem está respondendo não vê! A resposta oficial só aparece para todos no final da rodada (ou se o anfitrião tocar em <b>📢 Mostrar p/ Todos</b>).
+        </div>
+      </div>
+
+      <button class="btn btn-primary" onclick="closeRulesModal()">Entendi, vamos jogar!</button>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden"></div>
+
+  <script>
+    // ====== CONFIGURAÇÃO FIXA (SERVIDOR ÚNICO EMQX) ======
+    const MQTT_BROKER = 'wss://broker.emqx.io:8084/mqtt';
+    const TOPIC_PREFIX = 'sabetudo/v6/room/';
+    const QUESTION_SECONDS = 30;
+
+    const AGE_GROUPS = [
+      { id: '5-8', label: '5–8 anos' },
+      { id: '9-12', label: '9–12 anos' },
+      { id: '13-17', label: '13–17 anos' },
+      { id: '18-29', label: '18–29 anos' },
+      { id: '30-49', label: '30–49 anos' },
+      { id: '50+', label: '50+ anos' }
+    ];
+
+    const CATEGORIES = [
+      { id: 'Entretenimento', short: 'Entret.', ico: '🎬', bg: 'linear-gradient(135deg,#ec4899,#9d174d)' },
+      { id: 'Ciências', short: 'Ciências', ico: '🔬', bg: 'linear-gradient(135deg,#10b981,#065f46)' },
+      { id: 'História', short: 'História', ico: '🏛️', bg: 'linear-gradient(135deg,#f59e0b,#92400e)' },
+      { id: 'Esportes', short: 'Esportes', ico: '⚽', bg: 'linear-gradient(135deg,#3b82f6,#1e40af)' },
+      { id: 'Mundo', short: 'Mundo', ico: '🌍', bg: 'linear-gradient(135deg,#06b6d4,#155e75)' },
+      { id: 'Variedades', short: 'Varied.', ico: '💡', bg: 'linear-gradient(135deg,#8b5cf6,#5b21b6)' }
+    ];
+
+    const PAWN_COLORS = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#a855f7', '#ec4899', '#14b8a6', '#f97316'];
+
+    // ====== DEFINIÇÃO DINÂMICA DO TABULEIRO (36, 60 OU 90 CASAS) ======
+    const BOARD_CACHE = {};
+    function getBoardConfig(size) {
+      const s = [36, 60, 90].includes(Number(size)) ? Number(size) : 60;
+      if (BOARD_CACHE[s]) return BOARD_CACHE[s];
+      const tiles = [];
+      for (let i = 0; i <= s; i++) {
+        if (i === 0) {
+          tiles.push({ index: 0, type: 'start', label: 'Início', ico: '🏁', bg: 'linear-gradient(135deg,#334155,#1e293b)' });
+        } else if (i === s) {
+          tiles.push({ index: s, type: 'finish', label: 'Chegada', ico: '🏆', bg: 'linear-gradient(135deg,#eab308,#a16207)' });
+        } else if (i % 10 === 7) {
+          tiles.push({ index: i, type: 'wildcard', label: 'Coringa', ico: '⭐', bg: 'linear-gradient(135deg,#14b8a6,#0f766e)' });
+        } else if (i >= 14 && i % 10 === 4) {
+          const cat = CATEGORIES[(i - 1) % 6];
+          tiles.push({ index: i, type: 'bonus', category: cat.id, label: 'Bônus +1', ico: '⚡', bg: cat.bg });
+        } else {
+          const cat = CATEGORIES[(i - 1) % 6];
+          tiles.push({ index: i, type: 'category', category: cat.id, label: cat.short, ico: cat.ico, bg: cat.bg });
+        }
+      }
+      const snake = [];
+      const cols = 6;
+      const totalRows = Math.ceil((s + 1) / cols);
+      for (let r = 0; r < totalRows; r++) {
+        const start = r * cols;
+        const row = [];
+        for (let c = 0; c < cols; c++) {
+          const idx = start + c;
+          if (idx <= s) row.push(idx);
+        }
+        if (r % 2 === 1) row.reverse();
+        snake.push(...row);
+      }
+      BOARD_CACHE[s] = { size: s, tiles, snake };
+      return BOARD_CACHE[s];
+    }
+
+    const DICE_PIPS = {
+      1: [4],
+      2: [0, 8],
+      3: [0, 4, 8],
+      4: [0, 2, 6, 8],
+      5: [0, 2, 4, 6, 8],
+      6: [0, 2, 3, 5, 6, 8]
+    };
+
+    // ====== ESTADO GLOBAL ======
+    let mqttClient = null;
+    let mqttConnected = false;
+    let role = null; // 'host' | 'guest'
+    let roomCode = null;
+    let state = null;
+    let myPlayerId = sessionStorage.getItem('st_player_id') || ('p_' + Math.random().toString(36).slice(2, 9));
+    sessionStorage.setItem('st_player_id', myPlayerId);
+
+    let setupMode = 'guest';
+    let selectedAge = '30-49';
+    let selectedColor = PAWN_COLORS[0];
+    let pendingTvMode = false;
+    let localReveal = false;
+    let soundEnabled = true;
+
+    let pingTimer = null;
+    let joinRetryTimer = null;
+    let joinTimeoutTimer = null;
+    let questionClockTimer = null;
+    let wakeLock = null;
+    let lastRollTs = 0;
+    let lastOrderDrawnAt = 0;
+
+    // ====== ÁUDIO SINTÉTICO (SEM ARQUIVOS EXTERNOS) ======
+    let audioCtx = null;
+    function beep(freq, dur, type = 'sine', vol = 0.08) {
+      if (!soundEnabled) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.value = freq;
+        gain.gain.value = vol;
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+        osc.stop(audioCtx.currentTime + dur);
+      } catch (e) {}
+    }
+    function playDiceSound() {
+      [260, 340, 420, 520].forEach((f, i) => setTimeout(() => beep(f, 0.06, 'triangle', 0.07), i * 70));
+    }
+    function playSuccessSound() {
+      [523, 659, 784].forEach((f, i) => setTimeout(() => beep(f, 0.14, 'sine', 0.09), i * 90));
+    }
+    function playErrorSound() {
+      [260, 190].forEach((f, i) => setTimeout(() => beep(f, 0.16, 'sawtooth', 0.06), i * 110));
+    }
+    function playVictorySound() {
+      [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, 0.22, 'triangle', 0.1), i * 120));
+    }
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      document.getElementById('sound-badge').textContent = soundEnabled ? '🔊 Som' : '🔇 Mudo';
+    }
+
+    // ====== INICIALIZAÇÃO ======
+    window.addEventListener('DOMContentLoaded', () => {
+      initQuestionCount();
+      renderHomeCategoryPills();
+      renderCategoryButtons();
+      renderSetupOptions();
+      connectMQTT();
+      checkUrlRoomParam();
+      questionClockTimer = setInterval(updateQuestionTimerUI, 250);
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        if (roomCode) requestWakeLock();
+        if (mqttClient && !mqttConnected) mqttClient.reconnect();
+        else if (role === 'host' && state && mqttConnected) publishState();
+      }
+    });
+
+    function initQuestionCount() {
+      const db = window.SABETUDO_QUESTIONS;
+      if (!db) {
+        document.getElementById('missing-db-alert').classList.remove('hidden');
+        document.getElementById('question-count-label').textContent = 'perguntas.js ausente';
+        return;
+      }
+      let total = 0;
+      Object.values(db).forEach(cats => Object.values(cats).forEach(arr => total += arr.length));
+      document.getElementById('question-count-label').textContent = `${total} perguntas • Tabuleiro Digital`;
+    }
+
+    function renderHomeCategoryPills() {
+      document.getElementById('home-cat-pills').innerHTML = CATEGORIES.map(c =>
+        `<span class="cat-pill-tag" style="background:${c.bg}">${c.ico} ${c.id}</span>`
+      ).join('');
+    }
+
+    function checkUrlRoomParam() {
+      const params = new URLSearchParams(window.location.search);
+      const sala = (params.get('sala') || '').replace(/\D/g, '').slice(0, 4);
+      if (sala.length === 4) {
+        document.getElementById('join-code-input').value = sala;
+        const wait = setInterval(() => {
+          if (mqttConnected) { clearInterval(wait); startJoinFlow(); }
+        }, 300);
+        setTimeout(() => clearInterval(wait), 8000);
+      }
+    }
+
+    // ====== WAKE LOCK ======
+    async function requestWakeLock() {
+      if (!('wakeLock' in navigator)) return;
+      try {
+        wakeLock = await navigator.wakeLock.request('screen');
+        document.getElementById('wake-badge').classList.remove('hidden');
+        wakeLock.addEventListener('release', () => document.getElementById('wake-badge').classList.add('hidden'));
+      } catch (e) {}
+    }
+
+    // ====== MQTT (SERVIDOR ÚNICO FIXO EMQX) ======
+    function updateMqttBadge(status) {
+      const el = document.getElementById('mqtt-badge');
+      el.className = 'badge ' + status;
+      if (status === 'online') el.textContent = '🟢 Online (EMQX)';
+      else if (status === 'connecting') el.textContent = '🟡 Conectando (EMQX)...';
+      else el.textContent = '🔴 Offline (Reconectar)';
+    }
+
+    function connectMQTT() {
+      if (typeof mqtt === 'undefined') { updateMqttBadge('offline'); return; }
+      updateMqttBadge('connecting');
+      const clientId = 'st6_' + Math.random().toString(16).slice(2, 10) + '_' + Date.now().toString(36);
+      mqttClient = mqtt.connect(MQTT_BROKER, {
+        clientId, clean: true, connectTimeout: 8000, reconnectPeriod: 2000, keepalive: 30
+      });
+
+      mqttClient.on('connect', () => {
+        mqttConnected = true;
+        updateMqttBadge('online');
+        if (role === 'host' && roomCode) {
+          mqttClient.subscribe(TOPIC_PREFIX + roomCode + '/cmd', { qos: 1 });
+          if (state) publishState();
+        } else if (role === 'guest' && roomCode) {
+          mqttClient.subscribe(TOPIC_PREFIX + roomCode + '/state', { qos: 1 });
+        }
+      });
+
+      mqttClient.on('reconnect', () => { mqttConnected = false; updateMqttBadge('connecting'); });
+      mqttClient.on('offline', () => { mqttConnected = false; updateMqttBadge('offline'); });
+      mqttClient.on('error', () => { mqttConnected = false; updateMqttBadge('offline'); });
+
+      mqttClient.on('message', (topic, payload) => {
+        let msg;
+        try { msg = JSON.parse(payload.toString()); } catch (e) { return; }
+        if (role === 'host' && topic === TOPIC_PREFIX + roomCode + '/cmd') handleHostCommand(msg);
+        else if (role === 'guest' && topic === TOPIC_PREFIX + roomCode + '/state') handleGuestState(msg);
+      });
+    }
+
+    function manualReconnect() {
+      if (mqttConnected) return;
+      updateMqttBadge('connecting');
+      if (mqttClient) mqttClient.reconnect(); else connectMQTT();
+    }
+
+    function publishState() {
+      if (!mqttClient || !mqttConnected || !roomCode || !state) return;
+      state.updatedAt = Date.now();
+      mqttClient.publish(TOPIC_PREFIX + roomCode + '/state', JSON.stringify(state), { retain: true, qos: 1 });
+    }
+
+    function sendCmd(obj) {
+      if (!mqttClient || !mqttConnected || !roomCode) return;
+      mqttClient.publish(TOPIC_PREFIX + roomCode + '/cmd', JSON.stringify(obj), { qos: 1 });
+    }
+
+    // ====== CRIAÇÃO DE SALA (HOST) ======
+    function createRoom(tvMode) {
+      if (!window.SABETUDO_QUESTIONS) { showToast('Suba o arquivo perguntas.js junto com o index.html!'); return; }
+      if (!mqttConnected) { showToast('Aguarde ficar Online (EMQX)...'); manualReconnect(); return; }
+      pendingTvMode = !!tvMode;
+      if (tvMode) finalizeHostRoom(null);
+      else openSetupModal('host');
+    }
+
+    function finalizeHostRoom(firstPlayer) {
+      role = 'host';
+      roomCode = String(Math.floor(1000 + Math.random() * 9000));
+      state = {
+        code: roomCode,
+        boardSize: 60,
+        phase: 'lobby',
+        subphase: 'roll',
+        players: firstPlayer ? [firstPlayer] : [],
+        turnIndex: 0,
+        lastDice: 1,
+        rollTs: 0,
+        targetPos: null,
+        currentQuestion: null,
+        questionStartedAt: 0,
+        hintVisible: false,
+        answerRevealed: false,
+        winnerId: null,
+        orderDrawnAt: 0,
+        showOrderBanner: false,
+        usedKeys: [],
+        lastFeedback: null,
+        lastEvent: '',
+        updatedAt: Date.now()
+      };
+      if (pendingTvMode) document.body.classList.add('tv-mode');
+      requestWakeLock();
+      mqttClient.subscribe(TOPIC_PREFIX + roomCode + '/cmd', { qos: 1 }, () => publishState());
+      renderAll();
+      showToast(`Sala ${roomCode} criada!`);
+    }
+
+    // ====== ENTRADA NA SALA (GUEST) ======
+    function startJoinFlow() {
+      const code = document.getElementById('join-code-input').value.replace(/\D/g, '');
+      if (code.length !== 4) { showToast('Digite os 4 dígitos da sala.'); return; }
+      if (!mqttConnected) { showToast('Aguarde conectar ao servidor EMQX...'); manualReconnect(); return; }
+
+      clearJoinTimers();
+      role = 'guest';
+      roomCode = code;
+      state = null;
+      requestWakeLock();
+
+      const statusEl = document.getElementById('join-status');
+      statusEl.textContent = `Procurando sala ${code} no servidor EMQX...`;
+      statusEl.className = 'alert alert-info';
+      statusEl.classList.remove('hidden');
+      document.getElementById('btn-join-room').disabled = true;
+
+      mqttClient.subscribe(TOPIC_PREFIX + roomCode + '/state', { qos: 1 }, () => {
+        sendCmd({ type: 'PING', ts: Date.now() });
+        pingTimer = setInterval(() => sendCmd({ type: 'PING', ts: Date.now() }), 2000);
+      });
+
+      joinTimeoutTimer = setTimeout(() => {
+        if (!state) {
+          clearJoinTimers();
+          document.getElementById('btn-join-room').disabled = false;
+          statusEl.className = 'alert alert-danger';
+          statusEl.textContent = `Sala ${code} não encontrada. Confirme o código e se o anfitrião está 🟢 Online (EMQX).`;
+          role = null; roomCode = null;
+        }
+      }, 10000);
+    }
+
+    function clearJoinTimers() {
+      if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+      if (joinRetryTimer) { clearInterval(joinRetryTimer); joinRetryTimer = null; }
+      if (joinTimeoutTimer) { clearTimeout(joinTimeoutTimer); joinTimeoutTimer = null; }
+    }
+
+    function handleGuestState(newState) {
+      if (!newState || newState.code !== roomCode) return;
+      const firstContact = !state;
+      const prevSub = state ? state.subphase : null;
+      const prevQ = state && state.currentQuestion ? state.currentQuestion.q : null;
+      state = newState;
+
+      if (firstContact) {
+        clearInterval(pingTimer); pingTimer = null;
+        clearTimeout(joinTimeoutTimer); joinTimeoutTimer = null;
+        document.getElementById('join-status').classList.add('hidden');
+        document.getElementById('btn-join-room').disabled = false;
+        if (!state.players.some(p => p.id === myPlayerId)) openSetupModal('guest');
+      }
+
+      if (joinRetryTimer && state.players.some(p => p.id === myPlayerId)) {
+        clearInterval(joinRetryTimer); joinRetryTimer = null;
+        clearTimeout(joinTimeoutTimer); joinTimeoutTimer = null;
+        closeSetupModal();
+        showToast('Você entrou na mesa!');
+      }
+
+      if (state.orderDrawnAt && state.orderDrawnAt !== lastOrderDrawnAt) {
+        lastOrderDrawnAt = state.orderDrawnAt;
+        if (state.players && state.players.length) {
+          showToast(`🎲 Ordem sorteada! Começa com ${state.players[0].name}!`);
+        }
+      }
+      if (state.rollTs && state.rollTs !== lastRollTs) {
+        lastRollTs = state.rollTs;
+        playDiceSound();
+      }
+      if (state.subphase === 'victory' && prevSub !== 'victory') playVictorySound();
+      if (!state.currentQuestion || state.currentQuestion.q !== prevQ) localReveal = false;
+
+      renderAll();
+    }
+
+    // ====== COMANDOS NO HOST ======
+    function handleHostCommand(msg) {
+      if (!state || !msg || !msg.type) return;
+      if (msg.type === 'PING') { publishState(); return; }
+      if (msg.type === 'JOIN' && msg.player && msg.player.id) {
+        if (!state.players.find(p => p.id === msg.player.id)) {
+          state.players.push({
+            id: msg.player.id,
+            name: String(msg.player.name || 'Jogador').slice(0, 20),
+            age: msg.player.age || '30-49',
+            color: msg.player.color || PAWN_COLORS[0],
+            pos: 0,
+            score: 0
+          });
+          showToast(`${msg.player.name} entrou na sala!`);
+        }
+        publishState();
+        renderAll();
+        return;
+      }
+      if (msg.type === 'ACTION' && msg.action !== 'RESULT' && msg.action !== 'REVEAL') executeGameAction(msg.action, msg.payload);
+    }
+
+    // ====== MODAL DE CADASTRO ======
+    function renderSetupOptions() {
+      document.getElementById('setup-age-grid').innerHTML = AGE_GROUPS.map(g =>
+        `<button type="button" class="chip ${g.id === selectedAge ? 'selected' : ''}" onclick="selectAge('${g.id}')">${g.label}</button>`
+      ).join('');
+      document.getElementById('setup-colors').innerHTML = PAWN_COLORS.map(c =>
+        `<button type="button" class="color-swatch ${c === selectedColor ? 'selected' : ''}" style="background:${c}" onclick="selectColor('${c}')"></button>`
+      ).join('');
+    }
+    function selectAge(id) { selectedAge = id; renderSetupOptions(); }
+    function selectColor(c) { selectedColor = c; renderSetupOptions(); }
+
+    function openSetupModal(mode) {
+      setupMode = mode;
+      const title = document.getElementById('setup-title');
+      const btn = document.getElementById('btn-setup-submit');
+      document.getElementById('setup-sync-msg').classList.add('hidden');
+      btn.disabled = false;
+
+      if (mode === 'host') { title.textContent = 'Seu Cadastro (Anfitrião)'; btn.textContent = 'Criar Sala'; }
+      else if (mode === 'guest') { title.textContent = `Entrar na Sala ${roomCode}`; btn.textContent = 'Entrar na Mesa'; }
+      else { title.textContent = 'Adicionar Jogador Local'; btn.textContent = 'Adicionar'; }
+
+      if (state) {
+        const used = state.players.map(p => p.color);
+        const free = PAWN_COLORS.find(c => !used.includes(c));
+        if (free) selectedColor = free;
+      }
+      document.getElementById('setup-name').value = '';
+      renderSetupOptions();
+      document.getElementById('modal-setup').classList.remove('hidden');
+      setTimeout(() => document.getElementById('setup-name').focus(), 100);
+    }
+
+    function closeSetupModal() {
+      if (joinRetryTimer) { clearInterval(joinRetryTimer); joinRetryTimer = null; }
+      document.getElementById('modal-setup').classList.add('hidden');
+    }
+
+    function submitSetupForm() {
+      const name = document.getElementById('setup-name').value.trim();
+      if (!name) { showToast('Digite o nome do jogador.'); return; }
+
+      if (setupMode === 'host') {
+        const p = { id: myPlayerId, name, age: selectedAge, color: selectedColor, pos: 0, score: 0 };
+        closeSetupModal();
+        finalizeHostRoom(p);
+        return;
+      }
+      if (setupMode === 'local' && role === 'host') {
+        state.players.push({ id: 'loc_' + Math.random().toString(36).slice(2, 8), name, age: selectedAge, color: selectedColor, pos: 0, score: 0 });
+        publishState(); renderAll(); closeSetupModal();
+        return;
+      }
+      if (setupMode === 'guest') {
+        const guest = { id: myPlayerId, name, age: selectedAge, color: selectedColor, pos: 0, score: 0 };
+        const syncMsg = document.getElementById('setup-sync-msg');
+        syncMsg.textContent = 'Sincronizando entrada com o anfitrião...';
+        syncMsg.className = 'alert alert-info';
+        syncMsg.classList.remove('hidden');
+        document.getElementById('btn-setup-submit').disabled = true;
+
+        sendCmd({ type: 'JOIN', player: guest });
+        joinRetryTimer = setInterval(() => sendCmd({ type: 'JOIN', player: guest }), 2000);
+        joinTimeoutTimer = setTimeout(() => {
+          if (joinRetryTimer) {
+            clearInterval(joinRetryTimer); joinRetryTimer = null;
+            syncMsg.className = 'alert alert-danger';
+            syncMsg.textContent = 'O anfitrião não confirmou. Verifique se a tela dele está aberta e tente novamente.';
+            document.getElementById('btn-setup-submit').disabled = false;
+          }
+        }, 14000);
+      }
+    }
+
+    // ====== MECÂNICA DO TABULEIRO ======
+    function renderCategoryButtons() {
+      document.getElementById('cat-grid').innerHTML = CATEGORIES.map(c =>
+        `<button class="cat-btn" style="background:${c.bg}" onclick="requestPickWildcard('${c.id}')">${c.ico} ${c.id}</button>`
+      ).join('');
+    }
+
+    function shufflePlayers(arr) {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+    }
+
+    function startGame() {
+      if (role !== 'host') return;
+      if (!state.players.length) { showToast('Adicione pelo menos 1 jogador.'); return; }
+      shufflePlayers(state.players);
+      state.phase = 'game';
+      state.subphase = 'roll';
+      state.turnIndex = 0;
+      state.targetPos = null;
+      state.currentQuestion = null;
+      state.winnerId = null;
+      state.orderDrawnAt = Date.now();
+      lastOrderDrawnAt = state.orderDrawnAt;
+      state.showOrderBanner = true;
+      state.lastFeedback = null;
+      state.players.forEach(p => { p.pos = 0; p.score = 0; });
+      playDiceSound();
+      publishState();
+      renderAll();
+      showToast(`🎲 Ordem sorteada! Começa com ${state.players[0].name}!`);
+    }
+
+    function setBoardSize(size) {
+      if (role !== 'host' || !state) return;
+      state.boardSize = size;
+      publishState();
+      renderLobby();
+    }
+
+    function restartMatch() { startGame(); }
+
+    function returnToLobby() {
+      if (role !== 'host') return;
+      state.phase = 'lobby';
+      state.currentQuestion = null;
+      state.targetPos = null;
+      publishState();
+      renderAll();
+    }
+
+    function removePlayer(id) {
+      if (role !== 'host') return;
+      state.players = state.players.filter(p => p.id !== id);
+      if (state.turnIndex >= state.players.length) state.turnIndex = 0;
+      publishState();
+      renderAll();
+    }
+
+    function dispatchAction(action, payload) {
+      if (role === 'host') executeGameAction(action, payload);
+      else sendCmd({ type: 'ACTION', action, payload });
+    }
+
+    function requestRollDice() {
+      const cube = document.getElementById('dice-cube');
+      cube.classList.add('rolling');
+      document.getElementById('btn-roll-dice').disabled = true;
+      playDiceSound();
+      setTimeout(() => {
+        cube.classList.remove('rolling');
+        dispatchAction('ROLL', {});
+      }, 550);
+    }
+
+    function requestPickWildcard(catId) { dispatchAction('PICK_WILDCARD', { catId }); }
+    function requestSwapQuestion() { dispatchAction('SWAP', {}); }
+    function requestToggleHint() { dispatchAction('HINT', {}); }
+    function requestLocalPeek() {
+      const active = state && state.players ? state.players[state.turnIndex] : null;
+      const isMyTurn = active && active.id === myPlayerId;
+      if (isMyTurn && !document.body.classList.contains('tv-mode')) {
+        showToast('🙈 Anti-cola ativo: na sua vez a resposta fica oculta no seu aparelho!');
+        return;
+      }
+      localReveal = !localReveal;
+      renderGame();
+    }
+
+    function requestBroadcastAnswer() {
+      if (role !== 'host') return;
+      executeGameAction('REVEAL', {});
+    }
+    function requestAnswerResult(correct) {
+      if (role !== 'host') { showToast('Somente o anfitrião pode confirmar certo ou errado.'); return; }
+      executeGameAction('RESULT', { correct });
+    }
+
+    function drawQuestionFor(player, cat) {
+      const age = player.age;
+      const list = (window.SABETUDO_QUESTIONS[age] && window.SABETUDO_QUESTIONS[age][cat]) || [];
+      if (!list.length) return null;
+
+      let available = list.map((item, idx) => ({ item, key: `${age}|${cat}|${idx}` }))
+        .filter(x => !state.usedKeys.includes(x.key));
+      if (!available.length) {
+        state.usedKeys = state.usedKeys.filter(k => !k.startsWith(`${age}|${cat}|`));
+        available = list.map((item, idx) => ({ item, key: `${age}|${cat}|${idx}` }));
+      }
+      const picked = available[Math.floor(Math.random() * available.length)];
+      state.usedKeys.push(picked.key);
+      return { category: cat, age, q: picked.item.q, a: picked.item.a, hint: picked.item.hint };
+    }
+
+    function executeGameAction(action, payload) {
+      if (!state || !window.SABETUDO_QUESTIONS) return;
+      const player = state.players[state.turnIndex];
+      if (!player) return;
+
+      if (action === 'ROLL' && state.subphase === 'roll') {
+        state.showOrderBanner = false;
+        const dice = Math.floor(Math.random() * 6) + 1;
+        state.lastDice = dice;
+        state.rollTs = Date.now();
+        lastRollTs = state.rollTs;
+        const board = getBoardConfig(state.boardSize);
+        const target = Math.min(board.size, (player.pos || 0) + dice);
+        state.targetPos = target;
+        const tile = board.tiles[target];
+
+        if (tile.type === 'wildcard' || tile.type === 'finish') {
+          state.subphase = 'choose_cat';
+          state.currentQuestion = null;
+        } else {
+          state.currentQuestion = drawQuestionFor(player, tile.category);
+          state.questionStartedAt = Date.now();
+          state.hintVisible = false;
+          state.answerRevealed = false;
+          state.subphase = 'question';
+        }
+      } else if (action === 'PICK_WILDCARD' && state.subphase === 'choose_cat') {
+        state.currentQuestion = drawQuestionFor(player, payload.catId);
+        state.questionStartedAt = Date.now();
+        state.hintVisible = false;
+        state.answerRevealed = false;
+        state.subphase = 'question';
+      } else if (action === 'SWAP' && state.subphase === 'question' && state.currentQuestion) {
+        state.currentQuestion = drawQuestionFor(player, state.currentQuestion.category);
+        state.questionStartedAt = Date.now();
+        state.hintVisible = false;
+        state.answerRevealed = false;
+      } else if (action === 'HINT' && state.subphase === 'question') {
+        state.hintVisible = !state.hintVisible;
+      } else if (action === 'REVEAL' && state.subphase === 'question') {
+        state.answerRevealed = true;
+      } else if (action === 'RESULT' && state.subphase === 'question') {
+        const board = getBoardConfig(state.boardSize);
+        const targetTile = board.tiles[state.targetPos || player.pos];
+        const officialAnswer = state.currentQuestion ? state.currentQuestion.a : '';
+        if (payload.correct) {
+          playSuccessSound();
+          let finalPos = state.targetPos != null ? state.targetPos : player.pos;
+          let msgText = `✅ ${player.name} acertou e avançou para a casa ${finalPos}!`;
+          if (targetTile && targetTile.type === 'bonus' && finalPos < board.size) {
+            finalPos = Math.min(board.size, finalPos + 1);
+            msgText = `⚡ Bônus! ${player.name} acertou e pulou para a casa ${finalPos}!`;
+          }
+          showToast(msgText);
+          state.lastFeedback = { correct: true, text: msgText, answer: officialAnswer, ts: Date.now() };
+          player.pos = finalPos;
+          player.score = (player.score || 0) + 1;
+
+          if (player.pos >= board.size) {
+            state.subphase = 'victory';
+            state.winnerId = player.id;
+            state.targetPos = null;
+            state.currentQuestion = null;
+            playVictorySound();
+            publishState();
+            renderAll();
+            return;
+          }
+        } else {
+          playErrorSound();
+          const msgText = `❌ ${player.name} errou e voltou para a casa ${player.pos}.`;
+          showToast(msgText);
+          state.lastFeedback = { correct: false, text: msgText, answer: officialAnswer, ts: Date.now() };
+        }
+
+        state.targetPos = null;
+        state.currentQuestion = null;
+        state.hintVisible = false;
+        state.answerRevealed = false;
+        localReveal = false;
+        state.subphase = 'roll';
+        state.turnIndex = (state.turnIndex + 1) % state.players.length;
+      }
+
+      publishState();
+      renderAll();
+    }
+
+    // ====== RENDERIZAÇÃO ======
+    function renderAll() {
+      const home = document.getElementById('view-home');
+      const lobby = document.getElementById('view-lobby');
+      const game = document.getElementById('view-game');
+
+      if (!state) {
+        home.classList.remove('hidden');
+        lobby.classList.add('hidden');
+        game.classList.add('hidden');
+        return;
+      }
+      home.classList.add('hidden');
+      if (state.phase === 'lobby') {
+        lobby.classList.remove('hidden');
+        game.classList.add('hidden');
+        renderLobby();
+      } else {
+        lobby.classList.add('hidden');
+        game.classList.remove('hidden');
+        renderGame();
+      }
+    }
+
+    function getShareUrl() {
+      return window.location.origin + window.location.pathname + '?sala=' + roomCode;
+    }
+
+    function renderLobby() {
+      document.getElementById('lobby-room-code').textContent = state.code;
+      document.getElementById('lobby-player-count').textContent = state.players.length;
+      const isHost = role === 'host';
+      const bSize = getBoardConfig(state.boardSize).size;
+      document.getElementById('lobby-goal-text').textContent = `casa ${bSize}`;
+      document.getElementById('btn-add-local').classList.toggle('hidden', !isHost);
+      document.getElementById('btn-start-game').classList.toggle('hidden', !isHost);
+
+      const selEl = document.getElementById('lobby-size-selector');
+      const guestSizeEl = document.getElementById('lobby-size-guest-label');
+      selEl.classList.toggle('hidden', !isHost);
+      guestSizeEl.classList.toggle('hidden', isHost);
+      if (isHost) {
+        selEl.querySelectorAll('.chip').forEach(btn => {
+          btn.classList.toggle('selected', Number(btn.dataset.size) === bSize);
+        });
+      } else {
+        guestSizeEl.textContent = `🗺️ Tabuleiro selecionado pelo anfitrião: ${bSize} casas`;
+      }
+
+      const qrEl = document.getElementById('qrcode');
+      if (qrEl.dataset.code !== state.code && typeof QRCode !== 'undefined') {
+        qrEl.innerHTML = '';
+        qrEl.dataset.code = state.code;
+        new QRCode(qrEl, { text: getShareUrl(), width: 150, height: 150, correctLevel: QRCode.CorrectLevel.M });
+      }
+
+      const listEl = document.getElementById('lobby-players');
+      if (!state.players.length) {
+        listEl.innerHTML = `<p class="desc" style="text-align:center; padding:12px;">Aguardando jogadores escanearem o QR Code...</p>`;
+        return;
+      }
+      listEl.innerHTML = state.players.map(p => `
+        <div class="player-item">
+          <div class="player-left">
+            <span class="pawn-dot" style="background:${p.color}">${escapeHtml(p.name.charAt(0).toUpperCase())}</span>
+            <div>
+              <strong>${escapeHtml(p.name)} ${p.id === myPlayerId ? '(Você)' : ''}</strong>
+              <div class="player-meta">Faixa ${p.age} anos</div>
+            </div>
+          </div>
+          ${isHost ? `<button class="btn btn-danger btn-sm" onclick="removePlayer('${p.id}')">✕</button>` : ''}
+        </div>
+      `).join('');
+    }
+
+    function renderBoard() {
+      const grid = document.getElementById('board-grid');
+      const active = state.players[state.turnIndex];
+
+      const board = getBoardConfig(state.boardSize);
+      grid.innerHTML = board.snake.map(tileIdx => {
+        const t = board.tiles[tileIdx];
+        const isTarget = state.targetPos === tileIdx && (state.subphase === 'question' || state.subphase === 'choose_cat');
+
+        const pawnsHere = state.players.filter(p => {
+          if (active && p.id === active.id && state.targetPos != null && (state.subphase === 'question' || state.subphase === 'choose_cat')) {
+            return state.targetPos === tileIdx;
+          }
+          return (p.pos || 0) === tileIdx;
+        });
+
+        const pawnsHtml = pawnsHere.map(p => {
+          const isAct = active && p.id === active.id;
+          return `<span class="board-pawn ${isAct ? 'is-active' : ''}" style="background:${p.color}" title="${escapeHtml(p.name)}">${escapeHtml(p.name.charAt(0).toUpperCase())}</span>`;
+        }).join('');
+
+        return `
+          <div class="tile ${isTarget ? 'target-tile' : ''}" style="background:${t.bg}">
+            <div class="tile-top">
+              <span>${tileIdx === 0 ? 'INÍCIO' : tileIdx}</span>
+              <span class="tile-ico">${t.ico}</span>
+            </div>
+            <div class="tile-pawns">${pawnsHtml}</div>
+            <div class="tile-name">${t.label}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderDice(val) {
+      const activePips = DICE_PIPS[val] || DICE_PIPS[1];
+      const pips = document.querySelectorAll('#dice-cube .pip');
+      pips.forEach((el, idx) => el.classList.toggle('on', activePips.includes(idx)));
+    }
+
+    function renderGame() {
+      const board = getBoardConfig(state.boardSize);
+      document.getElementById('game-room-code').textContent = state.code;
+      document.getElementById('game-goal-num').textContent = board.size;
+      document.getElementById('legend-goal-num').textContent = board.size;
+      document.getElementById('btn-back-lobby').classList.toggle('hidden', role !== 'host');
+
+      renderBoard();
+
+      const active = state.players[state.turnIndex];
+      if (active) {
+        const pawnEl = document.getElementById('turn-pawn');
+        pawnEl.style.background = active.color;
+        pawnEl.textContent = active.name.charAt(0).toUpperCase();
+        document.getElementById('turn-name').textContent = active.name;
+        document.getElementById('turn-age').textContent = `Faixa ${active.age} anos`;
+        document.getElementById('turn-pos-label').textContent = `Casa ${active.pos || 0} / ${board.size}`;
+      }
+
+      const subRoll = document.getElementById('subphase-roll');
+      const subCat = document.getElementById('subphase-choose-cat');
+      const subQ = document.getElementById('subphase-question');
+      const subVic = document.getElementById('subphase-victory');
+
+      subRoll.classList.toggle('hidden', state.subphase !== 'roll');
+      subCat.classList.toggle('hidden', state.subphase !== 'choose_cat');
+      subQ.classList.toggle('hidden', state.subphase !== 'question');
+      subVic.classList.toggle('hidden', state.subphase !== 'victory');
+
+      const orderBanner = document.getElementById('order-drawn-banner');
+      if (state.showOrderBanner && state.players.length > 0 && state.subphase === 'roll') {
+        orderBanner.classList.remove('hidden');
+        document.getElementById('order-drawn-chips').innerHTML = state.players.map((p, idx) =>
+          `<span class="order-chip ${idx === 0 ? 'first' : ''}">
+            <span class="order-dot" style="background:${p.color}"></span>
+            ${idx + 1}º ${escapeHtml(p.name)}
+          </span>`
+        ).join('');
+      } else {
+        orderBanner.classList.add('hidden');
+      }
+
+      const fbBanner = document.getElementById('last-feedback-banner');
+      if (state.lastFeedback && state.subphase === 'roll') {
+        fbBanner.classList.remove('hidden');
+        fbBanner.classList.toggle('wrong', !state.lastFeedback.correct);
+        document.getElementById('last-feedback-text').textContent = state.lastFeedback.text;
+        document.getElementById('last-feedback-answer').textContent = state.lastFeedback.answer
+          ? `Resposta oficial: ${state.lastFeedback.answer}`
+          : '';
+      } else {
+        fbBanner.classList.add('hidden');
+      }
+
+      if (state.subphase === 'roll') {
+        renderDice(state.lastDice || 1);
+        document.getElementById('btn-roll-dice').disabled = false;
+        document.getElementById('dice-caption').textContent = active
+          ? `Vez de ${active.name} rolar o dado e avançar no tabuleiro!`
+          : 'Role o dado!';
+      }
+
+      if (state.subphase === 'choose_cat') {
+        const t = board.tiles[state.targetPos || 0];
+        document.getElementById('wildcard-msg').textContent = t && t.type === 'finish'
+          ? `🏆 Dado tirou ${state.lastDice}! Você chegou na Casa ${board.size}! Escolha a categoria final para vencer o jogo:`
+          : `⭐ Dado tirou ${state.lastDice} → Casa ${state.targetPos} (Coringa)! Escolha a categoria da pergunta:`;
+      }
+
+      if (state.subphase === 'question' && state.currentQuestion) {
+        const cq = state.currentQuestion;
+        const targetTile = board.tiles[state.targetPos || 0];
+        document.getElementById('q-tile-pill').textContent = `🎲 ${state.lastDice} → Casa ${state.targetPos}${targetTile && targetTile.type === 'bonus' ? ' ⚡' : ''}`;
+        document.getElementById('q-category-pill').textContent = cq.category;
+        document.getElementById('q-text').textContent = cq.q;
+
+        const hintEl = document.getElementById('q-hint-box');
+        hintEl.textContent = '💡 Dica: ' + cq.hint;
+        hintEl.classList.toggle('hidden', !state.hintVisible);
+
+        const isHost = role === 'host';
+        const isMyTurn = active && active.id === myPlayerId;
+        const isTv = document.body.classList.contains('tv-mode');
+        const showAnswer = state.answerRevealed || (localReveal && !isMyTurn);
+
+        const ansEl = document.getElementById('q-answer-box');
+        const antiEl = document.getElementById('q-antisp-box');
+        const revealBtn = document.getElementById('btn-reveal-answer');
+        const broadcastBtn = document.getElementById('btn-broadcast-answer');
+
+        if (showAnswer) {
+          const prefix = state.answerRevealed ? '📢 Resposta Oficial: ' : '👁️ Só na sua tela: ';
+          ansEl.textContent = prefix + cq.a;
+          ansEl.classList.remove('hidden');
+          antiEl.classList.add('hidden');
+        } else {
+          ansEl.classList.add('hidden');
+          antiEl.classList.remove('hidden');
+          antiEl.textContent = isMyTurn
+            ? '🙈 Sua vez! Responda em voz alta (resposta oculta no seu celular).'
+            : (isTv ? '📺 Modo TV: resposta oculta na tela grande até o anfitrião liberar.' : '🔒 Resposta oculta. Toque em "👁️ Espiar (Só aqui)" para conferir sem vazar.');
+        }
+
+        revealBtn.classList.toggle('hidden', isMyTurn || isTv || state.answerRevealed);
+        revealBtn.textContent = localReveal ? '🙈 Ocultar (Só aqui)' : '👁️ Espiar (Só aqui)';
+
+        broadcastBtn.classList.toggle('hidden', !isHost || state.answerRevealed);
+
+        document.getElementById('host-judge-controls').classList.toggle('hidden', !isHost);
+        document.getElementById('guest-judge-wait').classList.toggle('hidden', isHost);
+
+        updateQuestionTimerUI();
+      }
+
+      if (state.subphase === 'victory') {
+        const winner = state.players.find(p => p.id === state.winnerId) || active;
+        document.getElementById('victory-winner-name').textContent = winner ? `${winner.name} venceu!` : 'Fim de Jogo!';
+        document.getElementById('victory-desc').textContent = winner
+          ? `Alcançou a Casa ${board.size} com ${winner.score || 0} acertos!`
+          : '';
+        document.getElementById('btn-play-again').classList.toggle('hidden', role !== 'host');
+      }
+
+      const sorted = [...state.players].sort((a, b) => (b.pos || 0) - (a.pos || 0) || (b.score || 0) - (a.score || 0));
+      document.getElementById('game-scoreboard').innerHTML = sorted.map((p, idx) => {
+        const isCurrent = active && p.id === active.id;
+        return `
+          <div class="player-item ${isCurrent ? 'active-turn' : ''}">
+            <div class="player-left">
+              <span class="pawn-dot" style="background:${p.color}">${escapeHtml(p.name.charAt(0).toUpperCase())}</span>
+              <div>
+                <strong>${idx === 0 && (p.pos || 0) > 0 ? '👑 ' : ''}${escapeHtml(p.name)}</strong>
+                <div class="player-meta">Ordem ${state.players.indexOf(p) + 1}º • ${p.age} anos • ${p.score || 0} acertos ${isCurrent ? '• Na vez' : ''}</div>
+              </div>
+            </div>
+            <span class="score-pill">Casa ${p.pos || 0}/${board.size}</span>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('remaining-pool-info').textContent =
+        `Usadas nesta partida: ${state.usedKeys.length} perguntas`;
+    }
+
+    function updateQuestionTimerUI() {
+      if (!state || state.phase !== 'game' || state.subphase !== 'question' || !state.questionStartedAt) return;
+      const elapsed = (Date.now() - state.questionStartedAt) / 1000;
+      const left = Math.max(0, Math.ceil(QUESTION_SECONDS - elapsed));
+      const pct = Math.max(0, Math.min(100, ((QUESTION_SECONDS - elapsed) / QUESTION_SECONDS) * 100));
+      document.getElementById('q-timer-pill').textContent = left > 0 ? `⏱️ ${left}s` : '⏰ Tempo!';
+      document.getElementById('timer-bar-fill').style.width = pct + '%';
+    }
+
+    // ====== MODAL DE REGRAS ======
+    function openRulesModal() { document.getElementById('modal-rules').classList.remove('hidden'); }
+    function closeRulesModal() { document.getElementById('modal-rules').classList.add('hidden'); }
+
+    // ====== UTILITÁRIOS ======
+    function copyInviteLink() {
+      const url = getShareUrl();
+      navigator.clipboard?.writeText(url).then(() => showToast('Link copiado!')).catch(() => showToast(url));
+    }
+    function shareWhatsApp() {
+      const txt = encodeURIComponent(`Vem jogar Sabe Tudo no Tabuleiro Digital! Entra na sala ${roomCode}: ${getShareUrl()}`);
+      window.open(`https://wa.me/?text=${txt}`, '_blank');
+    }
+    function toggleTvMode() { document.body.classList.toggle('tv-mode'); renderAll(); }
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => showToast('Use F11 para tela cheia.'));
+      else document.exitFullscreen?.();
+    }
+    function leaveRoom() {
+      clearJoinTimers();
+      if (mqttClient && roomCode) {
+        mqttClient.unsubscribe(TOPIC_PREFIX + roomCode + '/cmd');
+        mqttClient.unsubscribe(TOPIC_PREFIX + roomCode + '/state');
+      }
+      role = null; roomCode = null; state = null;
+      document.body.classList.remove('tv-mode');
+      renderAll();
+    }
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+  </script>
+</body>
+</html>
