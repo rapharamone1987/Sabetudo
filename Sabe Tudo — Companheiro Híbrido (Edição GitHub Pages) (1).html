@@ -1,0 +1,2355 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Sabe Tudo — Companheiro Híbrido (Edição GitHub Pages)</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- MQTT.js sobre WebSockets (WSS) com fallback de CDN -->
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/mqtt/dist/mqtt.min.js';document.head.appendChild(s);"></script>
+  <!-- QRious para geração local de QR Code -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
+  <!-- Fonte Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #0F172A;
+      color: #F8FAFC;
+      font-family: 'Inter', system-ui, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overflow-x: hidden;
+    }
+    @keyframes popIn {
+      0% { transform: scale(0.95); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop {
+      animation: popIn 0.2s ease-out forwards;
+    }
+    @keyframes diceRoll {
+      0% { transform: rotate(0deg) scale(1); }
+      25% { transform: rotate(90deg) scale(1.18); }
+      50% { transform: rotate(180deg) scale(0.92); }
+      75% { transform: rotate(270deg) scale(1.12); }
+      100% { transform: rotate(360deg) scale(1); }
+    }
+    .animate-dice {
+      animation: diceRoll 0.4s ease-in-out;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0F172A; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+
+    /* ========================================================= */
+    /* MODO TV / TELÃO (16:9) — 2 COLUNAS + TIPOGRAFIA ESCALÁVEL */
+    /* ========================================================= */
+    body.tv-mode .tv-container { max-width: 1780px !important; }
+    body.tv-mode .tv-turn-name { font-size: clamp(1.4rem, 2.3vw, 2.6rem); line-height: 1.1; }
+    body.tv-mode .tv-question-text { font-size: clamp(1.35rem, 2.2vw, 2.4rem); line-height: 1.3; }
+    body.tv-mode .tv-room-code { font-size: clamp(2.5rem, 4.5vw, 4.2rem); }
+    body.tv-mode .tv-board-cell { min-height: clamp(60px, 7vh, 86px); padding: 0.45rem; }
+    body.tv-mode .tv-pawn-chip { width: 1.5rem; height: 1.5rem; font-size: 0.72rem; }
+    @media (min-width: 1024px) {
+      body.tv-mode #game-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr);
+        gap: 1.25rem;
+        align-items: start;
+      }
+      body.tv-mode #game-left-col { order: 1; }
+      body.tv-mode #game-right-col { order: 2; }
+      body.tv-mode #board-grid {
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-[#0F172A] text-slate-100 selection:bg-emerald-500/30">
+
+  <!-- TOAST DE NOTIFICAÇÕES -->
+  <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md pointer-events-none flex flex-col gap-2"></div>
+
+  <!-- BANNER DE SINCRONIZAÇÃO DE ENTRADA (CONVIDADO) -->
+  <div id="join-sync-banner" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md bg-slate-900/95 border-2 border-amber-500/60 rounded-2xl p-4 shadow-2xl backdrop-blur-md animate-pop">
+    <div class="flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span id="join-sync-spinner" class="w-4 h-4 rounded-full border-2 border-amber-400 border-t-transparent animate-spin shrink-0"></span>
+        <div class="min-w-0">
+          <div id="join-sync-title" class="text-xs sm:text-sm font-extrabold text-amber-300">Sincronizando entrada com o anfitrião...</div>
+          <div id="join-sync-sub" class="text-[11px] text-slate-300">Enviando seu cadastro automaticamente a cada 2s.</div>
+        </div>
+      </div>
+      <button id="btn-retry-join" type="button" class="hidden shrink-0 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs transition">
+        Tentar Novamente
+      </button>
+    </div>
+  </div>
+
+  <!-- CABEÇALHO GLOBAL -->
+  <header class="sticky top-0 z-30 bg-[#0F172A]/95 backdrop-blur-md border-b border-slate-800 px-3 sm:px-4 py-3">
+    <div class="max-w-6xl tv-container mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center shadow-lg shadow-emerald-950/60 font-black text-white text-base">
+          ST
+        </div>
+        <div>
+          <h1 class="font-extrabold text-base sm:text-lg leading-tight tracking-tight text-white">Sabe Tudo</h1>
+          <p class="text-[11px] text-emerald-400 font-medium leading-none">Companheiro Híbrido</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
+        <span id="header-wakelock-badge" class="hidden inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-teal-950/80 border border-teal-500/40 text-[10px] font-semibold text-teal-300" title="Tela mantida acesa automaticamente">
+          🔒 Tela ativa
+        </span>
+        <span id="header-sync-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-700 text-[11px] font-semibold text-slate-300">
+          🔴 Offline (Modo Local)
+        </span>
+        <span id="header-room-badge" class="hidden px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs font-black text-emerald-400 tracking-widest"></span>
+        <button id="btn-toggle-tv" type="button" class="hidden px-2.5 py-1.5 rounded-xl bg-teal-600/20 hover:bg-teal-600/35 text-teal-300 border border-teal-500/40 text-xs font-bold transition">
+          📺 Modo TV
+        </button>
+        <button id="btn-fullscreen" type="button" class="hidden px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition" title="Tela Cheia">
+          ⛶ Tela Cheia
+        </button>
+        <button id="btn-show-qr-top" type="button" class="hidden px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 text-xs font-bold transition" title="Mostrar QR Code da Sala">
+          📷 QR Code
+        </button>
+        <button id="btn-leave-room" type="button" class="hidden px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-900/60 hover:text-rose-200 text-slate-300 border border-slate-700 text-xs font-semibold transition">
+          Sair
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- CONTEÚDO PRINCIPAL -->
+  <main class="flex-1 w-full max-w-6xl tv-container mx-auto px-3 sm:px-4 py-4 sm:py-6">
+
+    <!-- ========================================================= -->
+    <!-- TELA 1: HOME                                              -->
+    <!-- ========================================================= -->
+    <section id="view-home" class="space-y-6 animate-pop">
+      <div class="bg-[#1E293B] border border-slate-700/70 rounded-2xl p-5 sm:p-6 shadow-xl text-center space-y-2.5">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          Tabuleiro Físico + TV + Celulares (GitHub Pages + MQTT WSS)
+        </div>
+        <h2 class="text-2xl sm:text-3xl font-black text-white tracking-tight">
+          Sabe Tudo em família, na medida certa
+        </h2>
+        <p class="text-sm text-slate-300 max-w-2xl mx-auto">
+          Crie uma sala na TV ou no celular e compartilhe o QR Code. Quem escanear entra direto na partida escolhendo seu peão e sua faixa etária geracional.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- Card 1: Criar Sala na TV -->
+        <div class="bg-gradient-to-b from-teal-950/60 to-[#1E293B] border-2 border-emerald-500/50 rounded-2xl p-5 flex flex-col justify-between gap-4 shadow-xl">
+          <div class="space-y-2">
+            <div class="w-11 h-11 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center text-2xl">
+              📺
+            </div>
+            <h3 class="text-lg font-extrabold text-white">Criar Sala na TV (Telão)</h3>
+            <p class="text-xs sm:text-sm text-slate-300">
+              Abre no layout 16:9 sem cadastrar a TV como jogadora. Exibe QR Code gigante com entrada direta, mantém a tela ativa e protege a resposta contra spoilers.
+            </p>
+          </div>
+          <button id="btn-create-tv-room" type="button" class="w-full py-3.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-black text-sm transition shadow-lg shadow-emerald-950/50">
+            📺 Criar Sala na TV (Telão)
+          </button>
+        </div>
+
+        <!-- Card 2: Criar Sala no Celular -->
+        <div class="bg-[#1E293B] border border-slate-700/80 rounded-2xl p-5 flex flex-col justify-between gap-4 shadow-lg">
+          <div class="space-y-2">
+            <div class="w-11 h-11 rounded-xl bg-teal-500/20 border border-teal-400/40 text-teal-300 flex items-center justify-center text-2xl">
+              📱
+            </div>
+            <h3 class="text-lg font-extrabold text-white">Criar Sala no Celular</h3>
+            <p class="text-xs sm:text-sm text-slate-400">
+              Crie a sala agora e já cadastre seu nome, cor do peão e faixa etária. Depois compartilhe o QR Code ou link na mesa.
+            </p>
+          </div>
+          <button id="btn-open-create-modal" type="button" class="w-full py-3.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-500 active:scale-[0.98] text-white font-extrabold text-sm transition shadow-lg">
+            📱 Criar Sala no Celular
+          </button>
+        </div>
+
+        <!-- Card 3: Entrar em uma Sala -->
+        <div class="bg-[#1E293B] border border-slate-700/80 rounded-2xl p-5 flex flex-col justify-between gap-4 shadow-lg">
+          <div class="space-y-2">
+            <div class="w-11 h-11 rounded-xl bg-slate-800 border border-slate-600 text-emerald-400 flex items-center justify-center text-2xl">
+              🚪
+            </div>
+            <h3 class="text-lg font-bold text-white">Entrar em uma Sala</h3>
+            <p class="text-xs sm:text-sm text-slate-400">
+              Digite o código de 4 dígitos exibido na TV ou no celular do anfitrião para participar.
+            </p>
+          </div>
+          <div class="space-y-2.5">
+            <input id="input-join-code" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="0000" maxlength="4" class="w-full px-4 py-3 rounded-xl bg-slate-900 border-2 border-slate-700 text-white placeholder-slate-600 text-center text-2xl font-black tracking-[0.4em] focus:outline-none focus:border-emerald-400" />
+            <button id="btn-open-join-modal" type="button" class="w-full py-3.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 active:scale-[0.98] text-white font-bold text-sm transition">
+              🚪 Entrar na Sala
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Legenda das Categorias Oficiais -->
+      <div class="bg-[#1E293B]/70 border border-slate-800 rounded-2xl p-4">
+        <p class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Categorias Oficiais • 180 Perguntas em 6 Faixas Etárias</p>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-semibold">
+          <div class="flex items-center gap-2 p-2.5 rounded-xl bg-red-500/20 border border-red-500/50 text-red-200"><span>🍿</span> Entretenimento</div>
+          <div class="flex items-center gap-2 p-2.5 rounded-xl bg-blue-500/20 border border-blue-500/50 text-blue-200"><span>🧪</span> Ciências</div>
+          <div class="flex items-center gap-2 p-2.5 rounded-xl bg-yellow-500/20 border border-yellow-500/50 text-yellow-200"><span>⏳</span> História</div>
+          <div class="flex items-center gap-2 p-2.5 rounded-xl bg-green-500/20 border border-green-500/50 text-green-200"><span>⚽</span> Esportes</div>
+          <div class="flex items-center gap-2 p-2.5 rounded-xl bg-purple-500/20 border border-purple-500/50 text-purple-200"><span>🌍</span> Mundo</div>
+          <div class="flex items-center gap-2 p-2.5 rounded-xl bg-orange-500/20 border border-orange-500/50 text-orange-200"><span>🍀</span> Variedades</div>
+          <div class="flex items-center gap-2 p-2.5 rounded-xl bg-[#111827] border border-slate-600 text-slate-200 col-span-2"><span>🎲</span> Joga o Dado! (Casas Especiais)</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TELA 2: LOBBY DA SALA                                     -->
+    <!-- ========================================================= -->
+    <section id="view-lobby" class="hidden space-y-5 animate-pop">
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+        <!-- Coluna QR Code e Código Gigante -->
+        <div class="md:col-span-5 bg-[#1E293B] border-2 border-emerald-500/40 rounded-2xl p-5 flex flex-col items-center text-center space-y-3.5 shadow-xl">
+          <span class="text-xs font-extrabold uppercase tracking-widest text-emerald-400">Escaneie para Entrar Direto</span>
+          <div id="lobby-room-code" class="tv-room-code text-4xl sm:text-5xl font-black tracking-[0.28em] text-white bg-slate-900 px-6 py-3 rounded-2xl border-2 border-emerald-500/50 shadow-inner">
+            0000
+          </div>
+          <div id="qrcode-lobby-box" class="bg-white p-3.5 rounded-2xl shadow-lg flex items-center justify-center min-w-[216px] min-h-[216px]"></div>
+
+          <input id="lobby-share-url" type="text" readonly class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-slate-300 text-[11px] font-mono select-all focus:outline-none focus:border-emerald-500" />
+
+          <div class="w-full grid grid-cols-2 gap-2">
+            <button id="btn-copy-link-lobby" type="button" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs font-bold transition">
+              📋 Copiar Link
+            </button>
+            <button id="btn-share-wa-lobby" type="button" class="py-2.5 px-3 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-bold transition">
+              📲 WhatsApp
+            </button>
+          </div>
+        </div>
+
+        <!-- Coluna Jogadores Conectados -->
+        <div class="md:col-span-7 bg-[#1E293B] border border-slate-700/80 rounded-2xl p-5 flex flex-col justify-between gap-4 shadow-lg">
+          <div class="space-y-3">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <h3 class="text-base sm:text-lg font-extrabold text-white">
+                Jogadores na Sala (<span id="lobby-player-count">0</span>)
+              </h3>
+              <button id="btn-add-local-lobby" type="button" class="px-3 py-2 rounded-xl bg-teal-600/20 hover:bg-teal-600/35 border border-teal-500/40 text-teal-300 text-xs font-bold transition">
+                + Jogador Local (sem celular)
+              </button>
+            </div>
+            <div id="lobby-players-list" class="space-y-2 max-h-[380px] overflow-y-auto pr-1"></div>
+          </div>
+
+          <div class="pt-3 border-t border-slate-700/70 space-y-2">
+            <button id="btn-start-game" type="button" class="w-full py-3.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-black text-sm sm:text-base transition shadow-lg shadow-emerald-950/50">
+              🚀 Iniciar Partida
+            </button>
+            <p id="lobby-waiting-host-msg" class="hidden text-center text-xs text-slate-400">
+              Conectado ao anfitrião! Aguardando o início da partida...
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TELA 3: PARTIDA EM ANDAMENTO (CELULAR + MODO TV 2 COLUNAS)-->
+    <!-- ========================================================= -->
+    <section id="view-game" class="hidden animate-pop">
+      <div id="game-layout" class="space-y-4 lg:space-y-0">
+
+        <!-- COLUNA ESQUERDA (VEZ + CONTROLES + TABULEIRO) -->
+        <div id="game-left-col" class="space-y-4">
+
+          <!-- Card da Vez Atual e Próximo -->
+          <div class="bg-[#1E293B] border border-slate-700/80 rounded-2xl p-4 shadow-lg space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+              <div class="sm:col-span-7 flex items-center gap-3">
+                <div id="turn-current-pawn" class="w-12 h-12 rounded-full bg-blue-500 flex items-center justify-center font-black text-white text-lg border-2 border-white/40 shrink-0">
+                  J
+                </div>
+                <div class="min-w-0">
+                  <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">VEZ DE JOGAR</div>
+                  <div id="turn-current-name" class="tv-turn-name text-xl font-black text-white truncate">Jogador</div>
+                  <div class="flex items-center gap-2 mt-0.5 flex-wrap">
+                    <span id="turn-current-age" class="px-2 py-0.5 rounded-md border text-[11px] font-bold">30–49 anos</span>
+                    <span id="turn-current-pos" class="text-xs font-semibold text-slate-300">INÍCIO</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="sm:col-span-5 bg-slate-900/80 border border-slate-700/70 rounded-xl p-3 flex items-center gap-2.5">
+                <div id="turn-next-pawn" class="w-9 h-9 rounded-full bg-red-500 flex items-center justify-center font-bold text-white text-sm border border-white/30 shrink-0">
+                  P
+                </div>
+                <div class="min-w-0">
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">PRÓXIMO DA FILA</div>
+                  <div id="turn-next-name" class="text-sm font-bold text-slate-100 truncate">Próximo</div>
+                  <div id="turn-next-age" class="text-[11px] text-slate-400">Faixa</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Fila de Turnos -->
+            <div id="turn-order-strip" class="flex items-center gap-2 overflow-x-auto pb-1"></div>
+          </div>
+
+          <!-- Controles de Movimento -->
+          <div class="bg-[#1E293B] border border-slate-700/80 rounded-2xl p-4 shadow-lg space-y-3">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-300">Mover Peão (Dado Físico ou Virtual)</span>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <button id="btn-pos-minus" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-200 transition">-1</button>
+                <button id="btn-pos-plus" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-200 transition">+1</button>
+                <button id="btn-pass-turn" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-amber-300 transition">➡️ Passar Vez</button>
+                <button id="btn-add-local-game" type="button" class="px-2.5 py-1.5 rounded-lg bg-teal-600/20 hover:bg-teal-600/35 border border-teal-500/40 text-xs font-bold text-teal-300 transition">+ Jogador</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-7 gap-2">
+              <div id="dice-buttons-grid" class="col-span-5 grid grid-cols-6 gap-1.5 sm:gap-2">
+                <button type="button" data-dice="1" class="dice-btn py-3 rounded-xl bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 border border-slate-600 font-black text-base transition active:scale-95">1</button>
+                <button type="button" data-dice="2" class="dice-btn py-3 rounded-xl bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 border border-slate-600 font-black text-base transition active:scale-95">2</button>
+                <button type="button" data-dice="3" class="dice-btn py-3 rounded-xl bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 border border-slate-600 font-black text-base transition active:scale-95">3</button>
+                <button type="button" data-dice="4" class="dice-btn py-3 rounded-xl bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 border border-slate-600 font-black text-base transition active:scale-95">4</button>
+                <button type="button" data-dice="5" class="dice-btn py-3 rounded-xl bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 border border-slate-600 font-black text-base transition active:scale-95">5</button>
+                <button type="button" data-dice="6" class="dice-btn py-3 rounded-xl bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 border border-slate-600 font-black text-base transition active:scale-95">6</button>
+              </div>
+              <button id="btn-roll-virtual" type="button" class="col-span-2 py-3 px-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1 transition active:scale-95 shadow-lg">
+                <span id="virtual-dice-icon" class="text-base inline-block">🎲</span>
+                <span>Rolar</span>
+              </button>
+            </div>
+
+            <!-- Botões diretos de Categoria -->
+            <div class="pt-1 border-t border-slate-800">
+              <div class="text-[11px] font-bold text-slate-400 mb-2">Ou sortear pergunta direto por categoria:</div>
+              <div id="quick-cat-bar" class="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                <button type="button" data-cat="entretenimento" class="quick-cat-btn py-2 px-1.5 rounded-xl bg-red-500/20 hover:bg-red-500/35 border border-red-500/50 text-red-200 font-bold text-[11px] flex items-center justify-center gap-1 transition"><span>🍿</span><span class="truncate">Entret.</span></button>
+                <button type="button" data-cat="ciencias" class="quick-cat-btn py-2 px-1.5 rounded-xl bg-blue-500/20 hover:bg-blue-500/35 border border-blue-500/50 text-blue-200 font-bold text-[11px] flex items-center justify-center gap-1 transition"><span>🧪</span><span class="truncate">Ciências</span></button>
+                <button type="button" data-cat="historia" class="quick-cat-btn py-2 px-1.5 rounded-xl bg-yellow-500/20 hover:bg-yellow-500/35 border border-yellow-500/50 text-yellow-200 font-bold text-[11px] flex items-center justify-center gap-1 transition"><span>⏳</span><span class="truncate">História</span></button>
+                <button type="button" data-cat="esportes" class="quick-cat-btn py-2 px-1.5 rounded-xl bg-green-500/20 hover:bg-green-500/35 border border-green-500/50 text-green-200 font-bold text-[11px] flex items-center justify-center gap-1 transition"><span>⚽</span><span class="truncate">Esportes</span></button>
+                <button type="button" data-cat="mundo" class="quick-cat-btn py-2 px-1.5 rounded-xl bg-purple-500/20 hover:bg-purple-500/35 border border-purple-500/50 text-purple-200 font-bold text-[11px] flex items-center justify-center gap-1 transition"><span>🌍</span><span class="truncate">Mundo</span></button>
+                <button type="button" data-cat="variedades" class="quick-cat-btn py-2 px-1.5 rounded-xl bg-orange-500/20 hover:bg-orange-500/35 border border-orange-500/50 text-orange-200 font-bold text-[11px] flex items-center justify-center gap-1 transition"><span>🍀</span><span class="truncate">Varied.</span></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tabuleiro Virtual Espelho (42 casas) -->
+          <div class="bg-[#1E293B] border border-slate-700/80 rounded-2xl p-4 shadow-lg space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300">Tabuleiro Virtual Espelho (42 Casas)</h3>
+              <span class="text-[11px] text-slate-400">Clique na casa para sincronizar</span>
+            </div>
+            <div id="board-grid" class="grid grid-cols-3 sm:grid-cols-6 gap-2"></div>
+          </div>
+        </div>
+
+        <!-- COLUNA DIREITA (NO MODO TV: PERGUNTA GIGANTE + QR FIXO + PLACAR + HISTÓRICO) -->
+        <div id="game-right-col" class="space-y-4">
+
+          <!-- PAINEL DE PERGUNTA GIGANTE NO MODO TV (RESPOSTA SEMPRE OCULTA) -->
+          <div id="tv-question-panel" class="hidden bg-[#1E293B] border-2 border-emerald-500/60 rounded-2xl overflow-hidden shadow-2xl animate-pop">
+            <div id="tv-q-header" class="px-5 py-3.5 flex items-center justify-between gap-2 text-white bg-red-500">
+              <div class="flex items-center gap-2.5">
+                <span id="tv-q-icon" class="text-3xl">🍿</span>
+                <div>
+                  <div id="tv-q-cat" class="font-black text-lg uppercase tracking-wide leading-tight">Entretenimento</div>
+                  <div id="tv-q-meta" class="text-xs opacity-90 font-semibold">Para: Jogador</div>
+                </div>
+              </div>
+              <span id="tv-q-move" class="px-3 py-1 rounded-lg bg-black/30 text-xs font-extrabold">Casa 0 → 4</span>
+            </div>
+            <div class="p-5 sm:p-6 space-y-4">
+              <p id="tv-q-text" class="tv-question-text font-extrabold text-white">...</p>
+
+              <div id="tv-q-hint-box" class="hidden bg-amber-500/15 border border-amber-500/40 rounded-xl p-3.5 text-sm text-amber-200">
+                <strong>💡 Dica:</strong> <span id="tv-q-hint-text"></span>
+              </div>
+
+              <div class="bg-slate-900/90 border border-slate-700 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span class="text-amber-300 font-bold">🙈 Resposta oculta na TV — confira no celular de <strong id="tv-q-reader">Próximo</strong></span>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <button id="btn-tv-swap" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold">🔄 Trocar Pergunta</button>
+                  <button id="btn-tv-hint" type="button" class="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 font-bold">💡 Mostrar Dica</button>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2.5 pt-1">
+                <button id="btn-tv-wrong" type="button" class="py-3.5 px-3 rounded-xl bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-300 font-extrabold text-sm transition">
+                  ❌ Errou (Voltar)
+                </button>
+                <button id="btn-tv-correct" type="button" class="py-3.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm transition shadow-lg">
+                  ✅ Acertou (Manter)
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Placeholder elegante no Modo TV quando não há pergunta ativa + QR Code gigante -->
+          <div id="tv-idle-card" class="hidden bg-[#1E293B] border border-emerald-500/40 rounded-2xl p-5 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-lg">
+            <div class="space-y-1.5 text-center sm:text-left">
+              <div class="text-xs font-extrabold uppercase tracking-widest text-emerald-400">Sala Aberta • Código</div>
+              <div id="tv-idle-room-code" class="text-4xl font-black tracking-[0.25em] text-white">0000</div>
+              <p class="text-xs text-slate-400 max-w-xs">Escaneie o QR Code para entrar direto ou role o dado para sortear a próxima pergunta.</p>
+            </div>
+            <div id="qrcode-tv-idle-box" class="bg-white p-2.5 rounded-2xl shrink-0 shadow-md"></div>
+          </div>
+
+          <!-- Placar ao Vivo -->
+          <div class="bg-[#1E293B] border border-slate-700/80 rounded-2xl p-4 shadow-lg space-y-2.5">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-emerald-400">🏆 Placar ao Vivo</h3>
+            <div id="live-scoreboard-list" class="space-y-1.5"></div>
+          </div>
+
+          <!-- Histórico da Partida -->
+          <div class="bg-[#1E293B] border border-slate-700/80 rounded-2xl p-4 shadow-lg space-y-2.5">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">📜 Histórico Recente</h3>
+            <div id="live-history-list" class="space-y-1.5 max-h-48 overflow-y-auto text-xs"></div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ========================================================= -->
+  <!-- MODAL: CADASTRO DO JOGADOR                                -->
+  <!-- ========================================================= -->
+  <div id="modal-setup" class="hidden fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#1E293B] border border-slate-700 rounded-2xl w-full max-w-md p-5 sm:p-6 shadow-2xl space-y-4 animate-pop max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 id="modal-setup-title" class="text-lg font-extrabold text-white">Cadastro do Jogador</h3>
+        <button id="btn-close-setup" type="button" class="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white">✕</button>
+      </div>
+
+      <div class="space-y-3.5">
+        <div>
+          <label for="setup-name" class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5">Nome do Jogador</label>
+          <input id="setup-name" type="text" placeholder="Ex: Maria, João..." maxlength="20" class="w-full px-3.5 py-3 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500 text-sm font-semibold focus:outline-none focus:border-emerald-500" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5">Faixa Etária Geracional</label>
+          <div id="setup-age-options" class="grid grid-cols-2 gap-2">
+            <button type="button" data-age="5-8" class="age-btn p-2.5 rounded-xl border border-slate-700 bg-slate-900 text-left transition">
+              <div class="text-xs font-extrabold text-white">5–8 • Infantil</div>
+              <div class="text-[10px] text-slate-400 leading-tight mt-0.5">Desenhos, animais e cores</div>
+            </button>
+            <button type="button" data-age="9-12" class="age-btn p-2.5 rounded-xl border border-slate-700 bg-slate-900 text-left transition">
+              <div class="text-xs font-extrabold text-white">9–12 • Pré-adolescente</div>
+              <div class="text-[10px] text-slate-400 leading-tight mt-0.5">Escola, games e geografia</div>
+            </button>
+            <button type="button" data-age="13-17" class="age-btn p-2.5 rounded-xl border border-slate-700 bg-slate-900 text-left transition">
+              <div class="text-xs font-extrabold text-white">13–17 • Adolescente</div>
+              <div class="text-[10px] text-slate-400 leading-tight mt-0.5">Séries, animes e ensino médio</div>
+            </button>
+            <button type="button" data-age="18-29" class="age-btn p-2.5 rounded-xl border border-slate-700 bg-slate-900 text-left transition">
+              <div class="text-xs font-extrabold text-white">18–29 • Jovem Adulto</div>
+              <div class="text-[10px] text-slate-400 leading-tight mt-0.5">Anos 2000–2020 e atualidades</div>
+            </button>
+            <button type="button" data-age="30-49" class="age-btn p-2.5 rounded-xl border-2 border-emerald-500 bg-emerald-500/15 text-left transition">
+              <div class="text-xs font-extrabold text-white">30–49 • Adulto</div>
+              <div class="text-[10px] text-emerald-300 leading-tight mt-0.5">Anos 80/90/2000 e geral</div>
+            </button>
+            <button type="button" data-age="50+" class="age-btn p-2.5 rounded-xl border border-slate-700 bg-slate-900 text-left transition">
+              <div class="text-xs font-extrabold text-white">50+ • Experiente</div>
+              <div class="text-[10px] text-slate-400 leading-tight mt-0.5">Anos 60–90, MPB e história</div>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5">Cor do Peão</label>
+          <div id="setup-color-options" class="grid grid-cols-3 gap-2"></div>
+        </div>
+      </div>
+
+      <button id="btn-confirm-setup" type="button" class="w-full py-3.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm transition shadow-lg">
+        Confirmar e Entrar
+      </button>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODAL: PERGUNTA DA RODADA (MODO CELULAR)                  -->
+  <!-- ========================================================= -->
+  <div id="modal-question" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-[#1E293B] border border-slate-700 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl animate-pop max-h-[94vh] flex flex-col">
+      <div id="q-header-bar" class="px-5 py-4 flex items-center justify-between text-white">
+        <div class="flex items-center gap-2.5">
+          <span id="q-cat-icon" class="text-2xl">🍿</span>
+          <div>
+            <div id="q-cat-name" class="font-black text-base uppercase tracking-wide leading-tight">Entretenimento</div>
+            <div id="q-player-meta" class="text-xs opacity-90 font-medium">Para: Jogador</div>
+          </div>
+        </div>
+        <span id="q-move-info" class="px-2.5 py-1 rounded-md bg-black/25 text-[11px] font-bold">Casa 0 → 4</span>
+      </div>
+
+      <div class="p-5 space-y-4 overflow-y-auto flex-1">
+        <div class="bg-slate-900/90 border border-slate-700 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+          <span class="text-slate-300">🗣️ Quem lê: <strong id="q-reader-name" class="text-emerald-400">Próximo</strong></span>
+          <span id="q-age-badge" class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-bold text-[10px]">Faixa</span>
+        </div>
+
+        <!-- Pergunta sempre visível -->
+        <div class="bg-slate-900/70 border border-slate-700/80 rounded-xl p-4">
+          <p id="q-question-text" class="text-base sm:text-lg font-bold text-white leading-relaxed">...</p>
+        </div>
+
+        <!-- Dica -->
+        <div id="q-hint-box" class="hidden bg-amber-500/15 border border-amber-500/40 rounded-xl p-3.5 text-xs sm:text-sm text-amber-200 animate-pop">
+          <strong>💡 Dica:</strong> <span id="q-hint-text"></span>
+        </div>
+
+        <!-- Anti-Cola para o jogador da vez -->
+        <div id="q-anticheat-shield" class="hidden bg-amber-500/10 border border-amber-500/40 rounded-xl p-4 text-center space-y-2.5">
+          <div class="text-sm font-extrabold text-amber-300">🔒 É a sua vez — resposta oculta</div>
+          <p class="text-xs text-slate-300">
+            Responda em voz alta! Os outros jogadores conferem a resposta no celular deles.
+          </p>
+          <button id="btn-unlock-anticheat" type="button" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-200 transition">
+            Sou o Leitor / Ver Resposta
+          </button>
+        </div>
+
+        <!-- Área do Leitor / Outros Jogadores -->
+        <div id="q-reader-controls" class="space-y-3">
+          <div id="q-answer-box" class="bg-emerald-500/15 border border-emerald-500/40 rounded-xl p-4 space-y-1 animate-pop">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">Resposta Oficial</div>
+            <div id="q-answer-text" class="text-base font-black text-white">...</div>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <button id="btn-show-hint" type="button" class="flex-1 py-3 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 font-bold text-xs transition">
+              💡 Mostrar Dica
+            </button>
+            <button id="btn-swap-question" type="button" class="flex-1 py-3 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-xs transition">
+              🔄 Trocar Pergunta
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="q-judge-footer" class="p-4 bg-slate-900/90 border-t border-slate-800 grid grid-cols-2 gap-2.5">
+        <button id="btn-judge-wrong" type="button" class="py-3.5 px-3 rounded-xl bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-300 font-extrabold text-sm transition active:scale-95">
+          ❌ Errou (Voltar)
+        </button>
+        <button id="btn-judge-correct" type="button" class="py-3.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm transition active:scale-95 shadow-lg">
+          ✅ Acertou (Manter)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODAL: QR CODE RÁPIDO (DURANTE A PARTIDA)                 -->
+  <!-- ========================================================= -->
+  <div id="modal-qr" class="hidden fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#1E293B] border-2 border-emerald-500/40 rounded-2xl w-full max-w-sm p-5 text-center space-y-3.5 animate-pop max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-extrabold text-white">Entrar na Sala</h3>
+        <button id="btn-close-qr" type="button" class="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div id="modal-qr-code-text" class="text-4xl font-black text-emerald-400 tracking-[0.28em] bg-slate-900 py-2.5 rounded-xl border border-slate-700">0000</div>
+      <div id="qrcode-modal-box" class="bg-white p-3.5 rounded-2xl inline-flex items-center justify-center shadow-lg"></div>
+      <input id="modal-share-url" type="text" readonly class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 text-[11px] font-mono select-all" />
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btn-copy-link-modal" type="button" class="py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition">📋 Copiar Link</button>
+        <button id="btn-share-wa-modal" type="button" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-emerald-300 font-bold text-xs transition">📲 WhatsApp</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODAL: VITÓRIA                                            -->
+  <!-- ========================================================= -->
+  <div id="modal-victory" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="bg-[#1E293B] border-2 border-amber-400/60 rounded-2xl w-full max-w-md p-6 text-center space-y-4 shadow-2xl animate-pop">
+      <div class="text-5xl">🏆</div>
+      <div>
+        <div class="text-xs font-extrabold uppercase tracking-widest text-amber-400">Fim de Jogo!</div>
+        <h3 id="victory-winner-name" class="text-2xl font-black text-white mt-1">Campeão</h3>
+        <p class="text-xs text-slate-300 mt-1">Chegou à casa 41 (FIM) do tabuleiro Sabe Tudo!</p>
+      </div>
+      <div id="victory-ranking-list" class="bg-slate-900/80 border border-slate-700 rounded-xl p-3 text-left space-y-1"></div>
+      <button id="btn-play-again" type="button" class="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm transition">
+        🔄 Nova Partida (mesmos jogadores)
+      </button>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODAL: CONFIRMAR SAÍDA                                    -->
+  <!-- ========================================================= -->
+  <div id="modal-confirm-leave" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#1E293B] border border-slate-700 rounded-2xl w-full max-w-xs p-5 text-center space-y-4 animate-pop">
+      <h3 class="text-base font-extrabold text-white">Sair da sala atual?</h3>
+      <p class="text-xs text-slate-400">Você voltará para a tela inicial. Se você for o anfitrião, a sala será encerrada.</p>
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btn-cancel-leave" type="button" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs">Cancelar</button>
+        <button id="btn-confirm-leave" type="button" class="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs">Sair</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- LÓGICA COMPLETA: MQTT WSS v3 + REENVIO JOIN + WAKE LOCK   -->
+  <!-- ========================================================= -->
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. CONFIGURAÇÃO MQTT WSS v3 + PERSISTÊNCIA DE PLAYER ID
+      // =========================================================================
+      const TOPIC_PREFIX = 'sabetudo/v3/room/';
+      const MQTT_BROKERS = [
+        'wss://broker.emqx.io:8084/mqtt',
+        'wss://broker.hivemq.com:8884/mqtt'
+      ];
+      const CLIENT_ID = 'stv3_' + Math.random().toString(36).slice(2, 10);
+
+      // Gera ou recupera um playerId único nesta sessão (sessionStorage)
+      function getOrCreateSessionPlayerId() {
+        try {
+          let pid = sessionStorage.getItem('sabetudo_v3_player_id');
+          if (!pid) {
+            pid = 'p-' + Math.random().toString(36).slice(2, 10);
+            sessionStorage.setItem('sabetudo_v3_player_id', pid);
+          }
+          return pid;
+        } catch (e) {
+          return 'p-' + Math.random().toString(36).slice(2, 10);
+        }
+      }
+
+      // =========================================================================
+      // 2. SCREEN WAKE LOCK (TRAVA DE TELA ACESA)
+      // =========================================================================
+      let wakeLockSentinel = null;
+      let wakeLockDesired = false;
+
+      function updateWakeLockBadge(active) {
+        const badge = document.getElementById('header-wakelock-badge');
+        if (badge) badge.classList.toggle('hidden', !active);
+      }
+
+      async function requestWakeLock() {
+        wakeLockDesired = true;
+        if (!('wakeLock' in navigator) || typeof navigator.wakeLock.request !== 'function') {
+          updateWakeLockBadge(false);
+          return;
+        }
+        try {
+          if (wakeLockSentinel) return;
+          wakeLockSentinel = await navigator.wakeLock.request('screen');
+          updateWakeLockBadge(true);
+          wakeLockSentinel.addEventListener('release', () => {
+            wakeLockSentinel = null;
+            updateWakeLockBadge(false);
+          });
+        } catch (e) {
+          updateWakeLockBadge(false);
+        }
+      }
+
+      async function releaseWakeLock() {
+        wakeLockDesired = false;
+        if (wakeLockSentinel) {
+          try { await wakeLockSentinel.release(); } catch (e) {}
+          wakeLockSentinel = null;
+        }
+        updateWakeLockBadge(false);
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && wakeLockDesired && !wakeLockSentinel) {
+          requestWakeLock();
+        }
+      });
+
+      // =========================================================================
+      // 3. CONSTANTES DO JOGO (CATEGORIAS, 6 FAIXAS ETÁRIAS, PEÕES, 42 CASAS)
+      // =========================================================================
+      const CATEGORIES = {
+        entretenimento: { name: 'Entretenimento', icon: '🍿', bg: 'bg-[#EF4444]', softBg: 'bg-red-500/20', border: 'border-red-500' },
+        ciencias:       { name: 'Ciências',       icon: '🧪', bg: 'bg-[#3B82F6]', softBg: 'bg-blue-500/20', border: 'border-blue-500' },
+        historia:       { name: 'História',       icon: '⏳', bg: 'bg-[#EAB308]', softBg: 'bg-yellow-500/20', border: 'border-yellow-500' },
+        esportes:       { name: 'Esportes',       icon: '⚽', bg: 'bg-[#22C55E]', softBg: 'bg-green-500/20', border: 'border-green-500' },
+        mundo:          { name: 'Mundo',          icon: '🌍', bg: 'bg-[#A855F7]', softBg: 'bg-purple-500/20', border: 'border-purple-500' },
+        variedades:     { name: 'Variedades',     icon: '🍀', bg: 'bg-[#F97316]', softBg: 'bg-orange-500/20', border: 'border-orange-500' },
+        dado:           { name: 'Joga o Dado!',   icon: '🎲', bg: 'bg-[#111827]', softBg: 'bg-[#111827]', border: 'border-slate-500' },
+        inicio:         { name: 'INÍCIO',         icon: '🚩', bg: 'bg-emerald-600', softBg: 'bg-emerald-500/20', border: 'border-emerald-400' },
+        fim:            { name: 'FIM',            icon: '🏆', bg: 'bg-amber-500', softBg: 'bg-amber-500/20', border: 'border-amber-400' },
+      };
+
+      const AGE_GROUPS = {
+        '5-8':   { label: 'Infantil (5–8 anos)',         short: '5–8 anos',   badgeClass: 'bg-pink-500/20 text-pink-300 border-pink-500/40' },
+        '9-12':  { label: 'Pré-adolescente (9–12 anos)', short: '9–12 anos',  badgeClass: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
+        '13-17': { label: 'Adolescente (13–17 anos)',    short: '13–17 anos', badgeClass: 'bg-violet-500/20 text-violet-300 border-violet-500/40' },
+        '18-29': { label: 'Jovem Adulto (18–29 anos)',   short: '18–29 anos', badgeClass: 'bg-teal-500/20 text-teal-300 border-teal-500/40' },
+        '30-49': { label: 'Adulto (30–49 anos)',         short: '30–49 anos', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
+        '50+':   { label: 'Experiente (50+ anos)',       short: '50+ anos',   badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
+      };
+
+      const PAWN_COLORS = [
+        { id: 'vermelho', name: 'Vermelho', tw: 'bg-red-500' },
+        { id: 'azul',     name: 'Azul',     tw: 'bg-blue-500' },
+        { id: 'verde',    name: 'Verde',    tw: 'bg-green-500' },
+        { id: 'amarelo',  name: 'Amarelo',  tw: 'bg-yellow-500' },
+        { id: 'roxo',     name: 'Roxo',     tw: 'bg-purple-500' },
+        { id: 'laranja',  name: 'Laranja',  tw: 'bg-orange-500' },
+      ];
+
+      const BOARD_SPACES = (function buildBoard() {
+        const order = ['entretenimento', 'ciencias', 'historia', 'esportes', 'mundo', 'variedades'];
+        const specialDice = new Set([7, 17, 27, 35]);
+        const spaces = ['inicio'];
+        let catCursor = 0;
+        for (let i = 1; i <= 40; i++) {
+          if (specialDice.has(i)) {
+            spaces.push('dado');
+          } else {
+            spaces.push(order[catCursor % order.length]);
+            catCursor++;
+          }
+        }
+        spaces.push('fim');
+        return spaces;
+      })();
+
+      // =========================================================================
+      // 4. BANCO COMPLETO DE 180 PERGUNTAS (6 FAIXAS x 6 CATEGORIAS x 5)
+      // =========================================================================
+      const RAW_BANK = {
+        '5-8': {
+          entretenimento: [
+            ['Qual é o nome do boneco de neve falante do filme Frozen?', 'Olaf.', 'Ele adora abraços quentinhos.'],
+            ['Qual personagem mora em um abacaxi no fundo do mar?', 'Bob Esponja.', 'Ele é amarelo e trabalha no Siri Cascudo.'],
+            ['Qual é a cor do carro Relâmpago McQueen no filme Carros?', 'Vermelho.', 'É a mesma cor de um morango.'],
+            ['Qual cachorrinha azul australiana adora brincar com sua irmã Bingo?', 'Bluey.', 'O pai dela se chama Bandit.'],
+            ['Na Turma da Mônica, qual personagem troca a letra R pelo L quando fala?', 'Cebolinha.', 'Ele tem cinco fios de cabelo espetados.']
+          ],
+          ciencias: [
+            ['O que brilha no céu durante o dia e nos dá luz e calor?', 'O Sol.', 'É uma estrela gigante e amarela.'],
+            ['Qual inseto colorido voa de flor em flor e antes era uma lagarta?', 'Borboleta.', 'Ela sai de um casulo com asas.'],
+            ['Qual parte do nosso corpo usamos para sentir o cheiro das flores?', 'O nariz.', 'Fica bem no meio do rosto.'],
+            ['Qual animal bota ovos e faz "có-có-có" no galinheiro?', 'A galinha.', 'Ela tem penas e bico.'],
+            ['O que acontece com o gelo quando fica fora da geladeira no calor?', 'Ele derrete e vira água.', 'Passa de duro para líquido.']
+          ],
+          historia: [
+            ['Como se chamavam os animais gigantes que viveram há milhões de anos, como o T-Rex?', 'Dinossauros.', 'Eles aparecem no filme Jurassic Park.'],
+            ['Qual povo antigo construiu as grandes pirâmides no deserto?', 'Os egípcios.', 'Lá também existiam faraós e múmias.'],
+            ['Como se chama o país onde nós moramos?', 'Brasil.', 'Sua bandeira tem verde, amarelo, azul e branco.'],
+            ['Em qual tipo de barco os navegadores antigos cruzavam os oceanos usando velas?', 'Caravelas (ou navios a vela).', 'O vento empurrava os panos grandes.'],
+            ['Onde moravam os reis, rainhas e princesas nas histórias antigas?', 'Em castelos.', 'Tinham torres altas e pontes.']
+          ],
+          esportes: [
+            ['No futebol, qual jogador pode pegar a bola com as mãos dentro da área?', 'O goleiro.', 'Ele usa luvas e defende o gol.'],
+            ['Qual esporte praticamos dentro da piscina nadando?', 'Natação.', 'Usa touca e óculos para ir na água.'],
+            ['Qual esporte usa uma cesta alta para jogar a bola dentro?', 'Basquete.', 'A bola costuma ser laranja e quica no chão.'],
+            ['Qual esporte usa uma bicicleta com duas rodas para correr?', 'Ciclismo.', 'É preciso pedalar e usar capacete.'],
+            ['No vôlei, os jogadores batem na bola com os pés ou com as mãos?', 'Com as mãos (e braços).', 'A bola passa por cima de uma rede alta.']
+          ],
+          mundo: [
+            ['Qual é o nome do planeta onde nós moramos?', 'Planeta Terra.', 'É conhecido como o planeta azul.'],
+            ['Qual animal enorme tem uma tromba comprida e orelhas grandes?', 'Elefante.', 'Ele é cinza e vive na savana.'],
+            ['Qual estação do ano faz mais calor e é ótima para ir à praia?', 'Verão.', 'É o oposto do inverno.'],
+            ['Qual animal preto e branco adora comer bambu na China?', 'Urso panda.', 'Parece um ursinho de pelúcia.'],
+            ['O que cai das nuvens do céu quando o tempo fica fechado?', 'Chuva.', 'Deixa tudo molhado e ajuda as plantas.']
+          ],
+          variedades: [
+            ['Que cor formamos quando misturamos amarelo com azul?', 'Verde.', 'É a cor da grama e das folhas.'],
+            ['Qual é o alimento doce feito pelas abelhas?', 'Mel.', 'O Ursinho Pooh adora comer isso.'],
+            ['Qual forma geométrica tem 3 lados?', 'Triângulo.', 'Parece uma fatia de pizza.'],
+            ['Quantos dedos temos somando as duas mãos juntas?', '10 dedos.', 'São 5 em cada mão.'],
+            ['Qual fruta amarela os macacos adoram descascar para comer?', 'Banana.', 'Tem casca fácil de puxar.']
+          ]
+        },
+        '9-12': {
+          entretenimento: [
+            ['Em Harry Potter, qual é o nome da escola de magia e bruxaria?', 'Hogwarts.', 'Fica em um castelo com quatro casas.'],
+            ['Qual jogo de blocos permite minerar diamantes e fugir de Creepers?', 'Minecraft.', 'Tudo nele é quadrado.'],
+            ['Qual plataforma de jogos famosa usa a moeda virtual chamada Robux?', 'Roblox.', 'Tem milhares de mapas criados por jogadores.'],
+            ['Qual é o nome do encanador de boné vermelho da Nintendo?', 'Super Mario.', 'O irmão dele se chama Luigi.'],
+            ['Qual Pokémon amarelo elétrico é o melhor amigo do Ash?', 'Pikachu.', 'Ele solta o golpe Choque do Trovão.']
+          ],
+          ciencias: [
+            ['Qual planeta do Sistema Solar é conhecido como o "Planeta Vermelho"?', 'Marte.', 'Fica logo depois da Terra.'],
+            ['Qual é o maior órgão do corpo humano?', 'A pele.', 'Ela cobre todo o nosso corpo por fora.'],
+            ['Como se chama o processo em que as plantas produzem alimento usando luz do sol?', 'Fotossíntese.', 'Começa com "foto", que significa luz.'],
+            ['Qual planeta do Sistema Solar é famoso por seus grandes anéis brilhantes?', 'Saturno.', 'É um gigante gasoso.'],
+            ['Qual é o estado físico da água quando ela ferve e vira fumaça na panela?', 'Gasoso (vapor).', 'Sobe pelo ar como nuvem.']
+          ],
+          historia: [
+            ['Quem comandou a frota portuguesa que chegou ao Brasil em 1500?', 'Pedro Álvares Cabral.', 'Ele navegava com caravelas.'],
+            ['Qual inventor brasileiro construiu o famoso avião 14-Bis?', 'Alberto Santos Dumont.', 'É chamado de Pai da Aviação.'],
+            ['Qual civilização antiga construiu a cidade de Machu Picchu, no Peru?', 'Os incas.', 'Eles viviam na Cordilheira dos Andes.'],
+            ['Quem proclamou a Independência do Brasil às margens do riacho Ipiranga?', 'Dom Pedro I.', 'Gritou "Independência ou Morte!".'],
+            ['Qual princesa assinou a Lei Áurea em 1888, encerrando a escravidão no Brasil?', 'Princesa Isabel.', 'Ela era filha de Dom Pedro II.']
+          ],
+          esportes: [
+            ['Quantos jogadores de cada time começam em campo em uma partida de futebol?', '11 jogadores.', '10 na linha e 1 no gol.'],
+            ['Qual skatista brasileira ficou famosa mundialmente como "Fadinha"?', 'Rayssa Leal.', 'Ganhou medalha olímpica ainda bem jovem.'],
+            ['Quantos títulos de Copa do Mundo de futebol masculino o Brasil tem?', '5 títulos (Pentacampeão).', 'São 5 estrelas no escudo da seleção.'],
+            ['De quantos em quantos anos acontecem os Jogos Olímpicos de Verão?', 'De 4 em 4 anos.', 'O mesmo intervalo da Copa do Mundo.'],
+            ['Qual esporte utiliza uma raquete e uma bolinha amarela felpuda sobre a rede?', 'Tênis.', 'Guga e Bia Haddad representam o Brasil nele.']
+          ],
+          mundo: [
+            ['Qual é o maior oceano do planeta Terra?', 'Oceano Pacífico.', 'O nome lembra "paz".'],
+            ['Em qual continente fica o deserto do Saara?', 'África.', 'É o maior deserto quente do mundo.'],
+            ['Qual é a capital da Argentina?', 'Buenos Aires.', 'Em espanhol significa "bons ares".'],
+            ['Qual é a capital do Brasil?', 'Brasília.', 'Fica no Distrito Federal.'],
+            ['Em qual país fica a famosa Torre Eiffel?', 'França.', 'Fica na cidade de Paris.']
+          ],
+          variedades: [
+            ['Quantos lados tem um hexágono?', '6 lados.', 'Lembra o "hexa" no futebol.'],
+            ['Qual fruto é o ingrediente principal para fazer chocolate?', 'Cacau.', 'Muito cultivado na Bahia.'],
+            ['Qual instrumento musical clássico tem 88 teclas no padrão?', 'Piano.', 'Tem teclas brancas e pretas.'],
+            ['Quantos meses do ano têm exatamente 31 dias?', '7 meses.', 'Janeiro, março, maio, julho, agosto, outubro e dezembro.'],
+            ['Qual é o nome do livro gigante onde procuramos o significado das palavras?', 'Dicionário.', 'As palavras ficam em ordem alfabética.']
+          ]
+        },
+        '13-17': {
+          entretenimento: [
+            ['Na série Stranger Things, como se chama a dimensão paralela sombria?', 'Mundo Invertido (Upside Down).', 'É de lá que vem o Demogorgon.'],
+            ['Qual cantora norte-americana bateu recordes com a turnê "The Eras Tour"?', 'Taylor Swift.', 'Seus fãs são chamados de Swifties.'],
+            ['Qual anime acompanha Tanjiro Kamado na luta contra demônios para salvar Nezuko?', 'Demon Slayer (Kimetsu no Yaiba).', 'Os caçadores usam espadas Nichirin.'],
+            ['Em Round 6 (Squid Game), qual é a cor dos macacões dos guardas mascarados?', 'Rosa (ou vermelho-rosado).', 'Os jogadores usam agasalhos verdes.'],
+            ['Qual universo cinematográfico reúne Homem-Aranha, Vingadores e Guardiões da Galáxia?', 'Universo Cinematográfico Marvel (MCU).', 'Criado nos quadrinhos por Stan Lee.']
+          ],
+          ciencias: [
+            ['Qual gás as plantas absorvem da atmosfera para realizar a fotossíntese?', 'Gás carbônico (CO₂).', 'É o mesmo gás que nós expiramos.'],
+            ['Qual organela celular é conhecida como a "usina de energia" da célula?', 'Mitocôndria.', 'Responsável pela respiração celular.'],
+            ['Qual cientista formulou as três Leis do Movimento e a Gravitação Universal?', 'Isaac Newton.', 'Famosa história da maçã caindo da árvore.'],
+            ['Qual é o símbolo químico do elemento Ferro na tabela periódica?', 'Fe.', 'São as duas primeiras letras do nome.'],
+            ['Qual planeta do Sistema Solar possui a maior massa e o maior tamanho?', 'Júpiter.', 'Tem a Grande Mancha Vermelha.']
+          ],
+          historia: [
+            ['Em que ano aconteceu a Proclamação da República no Brasil?', '1889.', 'Um ano depois da abolição da escravidão.'],
+            ['Qual muro famoso dividiu a capital da Alemanha até ser derrubado em 1989?', 'Muro de Berlim.', 'Maior símbolo da Guerra Fria.'],
+            ['Em que ano o ser humano pisou na Lua pela primeira vez?', '1969.', 'Final da década de 1960.'],
+            ['Qual revolução iniciada em 1789 teve o lema "Liberdade, Igualdade e Fraternidade"?', 'Revolução Francesa.', 'Marcada pela Queda da Bastilha.'],
+            ['Qual presidente brasileiro idealizou e inaugurou Brasília em 1960?', 'Juscelino Kubitschek (JK).', 'Seu lema era "50 anos em 5".']
+          ],
+          esportes: [
+            ['Qual atacante brasileiro do Real Madrid venceu o prêmio FIFA The Best de 2024?', 'Vinícius Júnior (Vini Jr.).', 'Usa a camisa 7 no Real Madrid.'],
+            ['Qual ginasta brasileira ganhou ouro no solo nos Jogos Olímpicos de Paris 2024?', 'Rebeca Andrade.', 'Maior medalhista olímpica do Brasil.'],
+            ['No tênis e no vôlei, como se chama o ponto direto de saque sem toque do adversário?', 'Ace.', 'Palavra curta em inglês com 3 letras.'],
+            ['Qual seleção venceu a Copa do Mundo de Futebol de 2022 no Catar?', 'Argentina.', 'Capitaneada por Lionel Messi.'],
+            ['Quantos pontos vale um arremesso de longa distância fora do arco no basquete?', '3 pontos.', 'Fica atrás da linha curva da quadra.']
+          ],
+          mundo: [
+            ['Qual é o maior país do mundo em extensão territorial?', 'Rússia.', 'Fica entre a Europa e a Ásia.'],
+            ['Qual cordilheira atravessa toda a costa oeste da América do Sul?', 'Cordilheira dos Andes.', 'Passa por Chile, Peru e Argentina.'],
+            ['Qual rio corta o Egito e foi essencial para a civilização egípcia?', 'Rio Nilo.', 'Um dos rios mais extensos do mundo.'],
+            ['Qual é a capital do Japão?', 'Tóquio.', 'Sediou os Jogos Olímpicos de 2020/2021.'],
+            ['Qual país da América do Sul NÃO faz fronteira com o Brasil além do Equador?', 'Chile.', 'Fica na costa do Pacífico, bem estreito.']
+          ],
+          variedades: [
+            ['Quantas casas existem em um tabuleiro padrão de xadrez?', '64 casas (8x8).', 'Multiplique 8 por 8.'],
+            ['Qual famoso pintor holandês pintou "A Noite Estrelada"?', 'Vincent van Gogh.', 'Ficou famoso por ter cortado parte da orelha.'],
+            ['Qual rede social de vídeos curtos foi criada pela empresa chinesa ByteDance?', 'TikTok.', 'Famosa pelas trends e dancinhas.'],
+            ['Qual é o idioma oficial mais falado no mundo por número de falantes nativos?', 'Mandarim (chinês).', 'Falado por mais de 1 bilhão de pessoas.'],
+            ['Qual peça do xadrez se move em formato de "L"?', 'Cavalo.', 'É a única peça que pode pular outras.']
+          ]
+        },
+        '18-29': {
+          entretenimento: [
+            ['Qual filme sul-coreano venceu o Oscar de Melhor Filme em 2020?', 'Parasita (Bong Joon-ho).', 'Mostra duas famílias de classes sociais opostas.'],
+            ['Qual série da HBO popularizou o lema "O inverno está chegando"?', 'Game of Thrones.', 'Tem dragões e o Trono de Ferro.'],
+            ['Em The Office (EUA), qual é o nome do gerente regional da Dunder Mifflin em Scranton?', 'Michael Scott.', 'Interpretado por Steve Carell.'],
+            ['Qual filme brasileiro de 2024 dirigido por Walter Salles venceu o Oscar de Melhor Filme Internacional?', 'Ainda Estou Aqui.', 'Estrelado por Fernanda Torres.'],
+            ['Qual cantor canadense lançou o hit mundial "Blinding Lights"?', 'The Weeknd.', 'Usava um terno vermelho no clipe.']
+          ],
+          ciencias: [
+            ['Qual elemento químico tem o símbolo "Au" na tabela periódica?', 'Ouro.', 'Vem do latim "aurum".'],
+            ['Qual hormônio produzido pelo pâncreas regula o nível de glicose no sangue?', 'Insulina.', 'Usada no tratamento do diabetes tipo 1.'],
+            ['Qual telescópio espacial lançado em 2021 sucedeu o Hubble na observação infravermelha?', 'Telescópio Espacial James Webb.', 'Tem um espelho dourado em formato de colmeia.'],
+            ['Qual é a velocidade aproximada da luz no vácuo em km por segundo?', '300.000 km/s.', 'Trezentos mil quilômetros por segundo.'],
+            ['Qual tipo sanguíneo é conhecido como doador universal de hemácias?', 'O negativo (O-).', 'Não possui antígenos A, B nem Rh.']
+          ],
+          historia: [
+            ['Qual tratado assinado em 1494 dividiu as terras descobertas entre Portugal e Espanha?', 'Tratado de Tordesilhas.', 'Traçou uma linha imaginária a oeste de Cabo Verde.'],
+            ['Qual empresa lançou o primeiro iPhone em 2007, revolucionando os smartphones?', 'Apple.', 'Apresentado por Steve Jobs.'],
+            ['Em que ano foi promulgada a Constituição Federal vigente no Brasil?', '1988.', 'Chamada de Constituição Cidadã.'],
+            ['Qual acidente nuclear ocorreu na Ucrânia (então URSS) em abril de 1986?', 'Desastre de Chernobyl.', 'Virou uma premiada minissérie da HBO.'],
+            ['Qual rede social fundada por Mark Zuckerberg em 2004 em Harvard dominou a década seguinte?', 'Facebook.', 'Hoje faz parte do grupo Meta.']
+          ],
+          esportes: [
+            ['Qual jogador argentino conquistou o recorde de 8 Bolas de Ouro da FIFA?', 'Lionel Messi.', 'Brilhou no Barcelona e na Seleção Argentina.'],
+            ['Qual piloto holandês da Red Bull dominou a Fórmula 1 entre 2021 e 2024?', 'Max Verstappen.', 'Corre com o carro número 1.'],
+            ['Qual surfista brasileiro ganhou o primeiro ouro olímpico do surfe em Tóquio 2020?', 'Ítalo Ferreira.', 'Nascido em Baía Formosa (RN).'],
+            ['Qual jogador de basquete da NBA se tornou o maior cestinha da história da liga em 2023?', 'LeBron James.', 'Superou Kareem Abdul-Jabbar jogando pelos Lakers.'],
+            ['Em qual cidade foram realizados os Jogos Olímpicos de Verão de 2016?', 'Rio de Janeiro.', 'Primeira Olimpíada na América do Sul.']
+          ],
+          mundo: [
+            ['Qual é a capital da Austrália?', 'Camberra.', 'Não é Sydney nem Melbourne!'],
+            ['Qual é o menor país independente do mundo em área territorial?', 'Vaticano.', 'Fica dentro da cidade de Roma.'],
+            ['Qual estreito separa a Europa (Espanha) da África (Marrocos)?', 'Estreito de Gibraltar.', 'Liga o Atlântico ao Mediterrâneo.'],
+            ['Qual país europeu é formado por mais de 1.000 ilhas e tem Zagreb como capital?', 'Croácia.', 'Famosa por Dubrovnik e pela seleção xadrez.'],
+            ['Qual é a moeda oficial do Japão?', 'Iene.', 'Símbolo ¥.']
+          ],
+          variedades: [
+            ['Qual arquiteto brasileiro projetou os principais prédios públicos de Brasília?', 'Oscar Niemeyer.', 'Famoso pelas curvas em concreto armado.'],
+            ['Qual é o nome da técnica japonesa de dobradura de papel?', 'Origami.', 'O tsuru (grou) é a figura mais famosa.'],
+            ['Na mitologia grega, quem é o deus dos mares?', 'Poseidon.', 'Ele carrega um tridente.'],
+            ['Qual café italiano é feito passando água quente sob alta pressão pelo pó fino?', 'Espresso (ou expresso).', 'Base do cappuccino e do latte.'],
+            ['Quantas cordas tem um violão clássico padrão?', '6 cordas.', 'Afinação padrão Mi-Lá-Ré-Sol-Si-Mi.']
+          ]
+        },
+        '30-49': {
+          entretenimento: [
+            ['Qual banda brasileira dos anos 90 lançou o sucesso "Pelados em Santos"?', 'Mamonas Assassinas.', 'Liderada por Dinho, de Guarulhos.'],
+            ['Em Matrix (1999), qual é a cor da pílula que Neo toma para descobrir a verdade?', 'Vermelha.', 'A outra opção era a azul.'],
+            ['Qual programa infantil da TV Cultura dos anos 90 tinha os personagens Nino, Pedro, Biba e Zequinha?', 'Castelo Rá-Tim-Bum.', 'Tinha o Dr. Victor, a Morgana e o rato que tomava banho.'],
+            ['Qual dupla sertaneja lançou o clássico "Evidências" em 1990?', 'Chitãozinho & Xororó.', 'Virou o hino não oficial dos karaokês no Brasil.'],
+            ['Na série Friends, qual é o nome da cafeteria onde os seis amigos sempre se reúnem?', 'Central Perk.', 'O garçom apaixonado por Rachel se chama Gunther.']
+          ],
+          ciencias: [
+            ['Qual foi o nome da primeira ovelha clonada a partir de uma célula adulta, em 1996?', 'Ovelha Dolly.', 'Nasceu na Escócia.'],
+            ['Em 2006, qual astro do Sistema Solar foi rebaixado para "planeta-anão"?', 'Plutão.', 'Antes era o nono planeta.'],
+            ['Qual cientista britânico escreveu o best-seller "Uma Breve História do Tempo"?', 'Stephen Hawking.', 'Famoso pelos estudos sobre buracos negros.'],
+            ['Qual elemento químico é representado pelo símbolo "Hg" e é líquido à temperatura ambiente?', 'Mercúrio.', 'Usado antigamente em termômetros de vidro.'],
+            ['Qual projeto científico concluído em 2003 mapeou todo o DNA humano?', 'Projeto Genoma Humano.', 'Envolveu cientistas de vários países.']
+          ],
+          historia: [
+            ['Em que ano entrou em circulação o Plano Real no Brasil?', '1994.', 'Mesmo ano do tetracampeonato nos EUA.'],
+            ['Qual líder sul-africano foi eleito presidente em 1994 após passar 27 anos preso?', 'Nelson Mandela.', 'Símbolo da luta contra o Apartheid.'],
+            ['Qual conferência de 1992 no Rio de Janeiro reuniu líderes mundiais sobre meio ambiente?', 'Eco-92 (ou Rio-92).', 'Nome ligado à ecologia e ao ano.'],
+            ['Qual país sediou a queda das Torres Gêmeas em 11 de setembro de 2001?', 'Estados Unidos (Nova York).', 'Sede do World Trade Center.'],
+            ['Qual ex-presidente brasileiro sofreu impeachment em 1992 após o movimento dos Caras-Pintadas?', 'Fernando Collor de Mello.', 'Ficou marcado pelo confisco da poupança.']
+          ],
+          esportes: [
+            ['Qual tenista brasileiro conquistou o tricampeonato de Roland Garros entre 1997 e 2001?', 'Gustavo Kuerten (Guga).', 'Desenhou um coração no saibro de Paris.'],
+            ['Quem marcou os dois gols do Brasil na final da Copa do Mundo de 2002 contra a Alemanha?', 'Ronaldo Fenômeno.', 'Usava o famoso corte de cabelo "Cascão".'],
+            ['Qual jogador italiano chutou o pênalti por cima do travessão na final da Copa de 1994?', 'Roberto Baggio.', 'Usava um rabo de cavalo característico.'],
+            ['Qual piloto brasileiro conquistou três títulos mundiais de Fórmula 1 pela McLaren?', 'Ayrton Senna.', 'Campeão em 1988, 1990 e 1991.'],
+            ['Qual técnico comandou a Seleção Brasileira Masculina de Vôlei no ouro de Atenas 2004 e Rio 2016?', 'Bernardinho.', 'Famoso pela intensidade na beira da quadra.']
+          ],
+          mundo: [
+            ['Qual moeda a França utilizava antes de adotar o Euro?', 'Franco francês.', 'Mesmo nome da moeda usada na Suíça.'],
+            ['Qual canal artificial liga o Oceano Atlântico ao Pacífico na América Central?', 'Canal do Panamá.', 'Evita contornar a América do Sul.'],
+            ['Qual é a capital do Canadá?', 'Ottawa.', 'Não é Toronto nem Vancouver.'],
+            ['Qual país europeu tem como capital a cidade de Praga?', 'República Tcheca (Tchéquia).', 'Antes fazia parte da Tchecoslováquia.'],
+            ['Qual país africano tem duas cidades famosas chamadas Casablanca e Marrakech?', 'Marrocos.', 'Sua capital é Rabat.']
+          ],
+          variedades: [
+            ['Qual rede social muito popular no Brasil nos anos 2000 tinha "depoimentos" e "comunidades"?', 'Orkut.', 'Tinha "scraps" e era do Google.'],
+            ['Qual console da Sony lançado em 2000 é o videogame mais vendido da história?', 'PlayStation 2 (PS2).', 'Também tocava DVDs.'],
+            ['Qual festival de música teve sua primeira edição no Rio de Janeiro em 1985?', 'Rock in Rio.', 'O Queen fez um show lendário na primeira edição.'],
+            ['Qual programa de mensagens instantâneas dos anos 2000 tinha o famoso botão "Chamar atenção"?', 'MSN Messenger.', 'A janela tremia na tela do amigo.'],
+            ['Qual fita magnética era rebobinada com caneta Bic nos anos 80 e 90?', 'Fita K7 (cassete).', 'Tinha Lado A e Lado B.']
+          ]
+        },
+        '50+': {
+          entretenimento: [
+            ['Qual dupla de compositores criou o clássico da Bossa Nova "Garota de Ipanema"?', 'Tom Jobim e Vinícius de Moraes.', 'O Maestro Soberano e o Poetinha.'],
+            ['Quem dirigiu a trilogia clássica de "O Poderoso Chefão" nos anos 70?', 'Francis Ford Coppola.', 'Estrelado por Marlon Brando e Al Pacino.'],
+            ['Qual atriz interpretou a icônica vilã Odete Roitman na novela "Vale Tudo" (1988)?', 'Beatriz Segall.', 'O Brasil perguntou "Quem matou Odete Roitman?".'],
+            ['Qual cantora brasileira ficou eternizada como a "Pimentinha" da MPB?', 'Elis Regina.', 'Gravou "Águas de Março" e "Como Nossos Pais".'],
+            ['Qual filme clássico de 1939 tem a famosa frase "Amanhã é outro dia"?', '...E o Vento Levou.', 'Estrelado por Vivien Leigh e Clark Gable.']
+          ],
+          ciencias: [
+            ['Qual médico escocês descobriu a penicilina em 1928?', 'Alexander Fleming.', 'Observou um fungo eliminando bactérias.'],
+            ['Qual cientista brasileiro descobriu o ciclo da doença transmitida pelo barbeiro?', 'Carlos Chagas.', 'A doença hoje leva seu sobrenome.'],
+            ['Qual foi o nome da missão da NASA que levou Neil Armstrong à Lua em 1969?', 'Apollo 11.', 'Pousou no Mar da Tranquilidade.'],
+            ['Qual cientista polonesa venceu dois Prêmios Nobel (Física e Química) por estudos sobre radioatividade?', 'Marie Curie.', 'Descobriu o polônio e o rádio.'],
+            ['Qual médico sul-africano realizou o primeiro transplante de coração humano em 1967?', 'Christiaan Barnard.', 'Aconteceu na Cidade do Cabo.']
+          ],
+          historia: [
+            ['Qual movimento cívico brasileiro de 1983–1984 pedia eleições presidenciais pelo voto popular?', 'Diretas Já.', 'Lotou a Praça da Sé e a Candelária.'],
+            ['Em que ano terminou a Segunda Guerra Mundial?', '1945.', 'Na metade da década de 1940.'],
+            ['Qual país colocou o primeiro satélite artificial (Sputnik 1) em órbita em 1957?', 'União Soviética (URSS).', 'Deu início à Corrida Espacial.'],
+            ['Qual presidente brasileiro assinou a CLT (Consolidação das Leis do Trabalho) em 1943?', 'Getúlio Vargas.', 'Conhecido como "Pai dos Pobres".'],
+            ['Qual líder norte-americano dos direitos civis fez o discurso "Eu tenho um sonho" em 1963?', 'Martin Luther King Jr.', 'Recebeu o Prêmio Nobel da Paz em 1964.']
+          ],
+          esportes: [
+            ['Em qual país e ano o Brasil conquistou o tricampeonato mundial com Pelé, Tostão e Rivellino?', 'México, em 1970.', 'Final no Estádio Azteca contra a Itália.'],
+            ['Qual piloto brasileiro foi o primeiro campeão mundial de Fórmula 1 do país, em 1972?', 'Emerson Fittipaldi.', 'Corria pela equipe Lotus.'],
+            ['Qual tenista brasileira venceu 19 títulos de Grand Slam entre as décadas de 1950 e 1960?', 'Maria Esther Bueno.', 'Conhecida como a "Bailarina do Tênis".'],
+            ['Qual boxeador norte-americano ficou famoso pela frase "Voe como uma borboleta, pique como uma abelha"?', 'Muhammad Ali (Cassius Clay).', 'Tricampeão mundial dos pesos-pesados.'],
+            ['Qual atleta brasileiro conquistou o bicampeonato olímpico no salto triplo em 1952 e 1956?', 'Adhemar Ferreira da Silva.', 'Primeiro bicampeão olímpico do Brasil.']
+          ],
+          mundo: [
+            ['Qual cidade era a capital da Alemanha Ocidental durante a Guerra Fria?', 'Bonn.', 'Cidade natal de Beethoven.'],
+            ['Qual é a capital da Turquia?', 'Ancara.', 'Não é Istambul!'],
+            ['Qual país asiático era conhecido como Ceilão até 1972?', 'Sri Lanka.', 'Ilha famosa pelo chá, ao sul da Índia.'],
+            ['Qual país era chamado de Birmânia antes de adotar seu nome oficial atual?', 'Mianmar.', 'Fica no Sudeste Asiático.'],
+            ['Qual famosa ponte suspensa vermelha é o cartão-postal de São Francisco (EUA)?', 'Golden Gate.', 'Inaugurada em 1937.']
+          ],
+          variedades: [
+            ['Qual apresentador de TV brasileiro criou o bordão "Quem não se comunica, se trumbica"?', 'Chacrinha (Abelardo Barbosa).', 'Jogava bacalhau para a plateia.'],
+            ['Qual pintor espanhol é o autor da famosa tela "Guernica" (1937)?', 'Pablo Picasso.', 'Um dos maiores nomes do cubismo.'],
+            ['Qual escritor brasileiro criou o universo do "Sítio do Picapau Amarelo"?', 'Monteiro Lobato.', 'Criador da Emília e do Visconde.'],
+            ['Qual compositor alemão escreveu a Nona Sinfonia já estando completamente surdo?', 'Ludwig van Beethoven.', 'Inclui a famosa "Ode à Alegria".'],
+            ['Qual escritor baiano é o autor de clássicos como "Gabriela, Cravo e Canela" e "Dona Flor e Seus Dois Maridos"?', 'Jorge Amado.', 'Um dos autores brasileiros mais traduzidos.']
+          ]
+        }
+      };
+
+      const QUESTION_BANK = {};
+      Object.entries(RAW_BANK).forEach(([age, cats]) => {
+        QUESTION_BANK[age] = {};
+        Object.entries(cats).forEach(([cat, items]) => {
+          QUESTION_BANK[age][cat] = items.map((tuple, idx) => ({
+            id: `${age}-${cat}-${idx + 1}`,
+            age,
+            cat,
+            q: tuple[0],
+            a: tuple[1],
+            h: tuple[2]
+          }));
+        });
+      });
+
+      // =========================================================================
+      // 5. ESTADO GLOBAL + CONEXÃO MQTT WSS + LOOP DE REENVIO JOIN
+      // =========================================================================
+      let role = null; // 'host' | 'client' | null
+      let roomCode = null;
+      let myPlayerId = null;
+      let state = null;
+
+      let mqttClient = null;
+      let mqttConnected = false;
+      let localChannel = null;
+      let processedReqIds = new Set();
+
+      // Controle de reenvio automático do JOIN (Convidado)
+      let pendingJoinPlayer = null;
+      let joinRetryInterval = null;
+      let joinTimeoutTimer = null;
+
+      let isTvMode = false;
+      let setupMode = 'create';
+      let selectedSetupAge = '30-49';
+      let selectedSetupColor = 'vermelho';
+      let localAntiCheatUnlocked = false;
+
+      // BroadcastChannel para testes rápidos no mesmo navegador
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          localChannel = new BroadcastChannel('sabetudo_v3_local_channel');
+          localChannel.onmessage = (ev) => {
+            const msg = ev.data;
+            if (!msg || msg.sender === CLIENT_ID) return;
+            if (role === 'host' && msg.type === 'CMD' && msg.code === roomCode) {
+              handleIncomingCommand(msg.cmd);
+            } else if (role === 'client' && msg.type === 'STATE' && msg.code === roomCode) {
+              handleIncomingStateForClient(msg.state);
+            }
+          };
+        }
+      } catch (e) {}
+
+      // =========================================================================
+      // 6. UTILITÁRIOS (URL AUTOMÁTICA, QR CODE, TOAST, BANNER DE SYNC)
+      // =========================================================================
+      function escapeHtml(str) {
+        return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+      }
+
+      function generate4DigitCode() {
+        return String(Math.floor(1000 + Math.random() * 9000));
+      }
+
+      function getBaseUrl() {
+        try {
+          if (window.location.origin && window.location.origin !== 'null' && /^https?:\/\//i.test(window.location.origin)) {
+            return window.location.origin + window.location.pathname;
+          }
+        } catch (e) {}
+        return '';
+      }
+
+      function getShareUrl(code) {
+        const base = getBaseUrl();
+        if (base) return `${base}?sala=${encodeURIComponent(code)}`;
+        return `?sala=${encodeURIComponent(code)}`;
+      }
+
+      function showToast(message, type = 'info') {
+        const container = document.getElementById('toast-container');
+        if (!container) return;
+        const styles = {
+          info: 'bg-slate-800/95 border-slate-600 text-slate-100',
+          success: 'bg-emerald-950/95 border-emerald-500/60 text-emerald-200',
+          warning: 'bg-amber-950/95 border-amber-500/40 text-amber-200',
+          error: 'bg-rose-950/95 border-rose-500/60 text-rose-200',
+        };
+        const el = document.createElement('div');
+        el.className = `px-4 py-3 rounded-xl border text-xs sm:text-sm font-bold shadow-xl backdrop-blur-md text-center animate-pop ${styles[type] || styles.info}`;
+        el.textContent = message;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transition = 'opacity 0.25s ease';
+          setTimeout(() => el.remove(), 250);
+        }, 3200);
+      }
+
+      function setSyncStatus(status) {
+        const badge = document.getElementById('header-sync-badge');
+        if (!badge) return;
+        if (status === 'online') {
+          badge.textContent = '🟢 Online';
+          badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-950/80 border border-emerald-500/40 text-[11px] font-semibold text-emerald-300';
+        } else if (status === 'connecting') {
+          badge.textContent = '🟡 Conectando...';
+          badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-950/80 border border-amber-500/40 text-[11px] font-semibold text-amber-300';
+        } else {
+          badge.textContent = '🔴 Offline (Modo Local)';
+          badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-700 text-[11px] font-semibold text-slate-300';
+        }
+      }
+
+      function showJoinSyncBanner(mode) {
+        const banner = document.getElementById('join-sync-banner');
+        const spinner = document.getElementById('join-sync-spinner');
+        const title = document.getElementById('join-sync-title');
+        const sub = document.getElementById('join-sync-sub');
+        const retryBtn = document.getElementById('btn-retry-join');
+        if (!banner) return;
+
+        if (mode === 'hide') {
+          banner.classList.add('hidden');
+          return;
+        }
+        banner.classList.remove('hidden');
+        if (mode === 'syncing') {
+          banner.className = 'fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md bg-slate-900/95 border-2 border-amber-500/60 rounded-2xl p-4 shadow-2xl backdrop-blur-md animate-pop';
+          spinner.classList.remove('hidden');
+          title.textContent = 'Sincronizando entrada com o anfitrião...';
+          title.className = 'text-xs sm:text-sm font-extrabold text-amber-300';
+          sub.textContent = 'Confirmando seu nome na lista da sala (reenvio automático).';
+          retryBtn.classList.add('hidden');
+        } else if (mode === 'timeout') {
+          banner.className = 'fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md bg-slate-900/95 border-2 border-rose-500/70 rounded-2xl p-4 shadow-2xl backdrop-blur-md animate-pop';
+          spinner.classList.add('hidden');
+          title.textContent = 'O anfitrião não respondeu';
+          title.className = 'text-xs sm:text-sm font-extrabold text-rose-300';
+          sub.textContent = 'Verifique se a tela do anfitrião está aberta e com o selo 🟢 Online.';
+          retryBtn.classList.remove('hidden');
+        }
+      }
+
+      function stopJoinRetryLoop() {
+        if (joinRetryInterval) {
+          clearInterval(joinRetryInterval);
+          joinRetryInterval = null;
+        }
+        if (joinTimeoutTimer) {
+          clearTimeout(joinTimeoutTimer);
+          joinTimeoutTimer = null;
+        }
+      }
+
+      function renderQrCode(containerId, code, size) {
+        const container = document.getElementById(containerId);
+        if (!container || !code) return;
+        const shareUrl = getShareUrl(code);
+        container.innerHTML = '';
+
+        if (typeof window.QRious === 'function') {
+          try {
+            const canvas = document.createElement('canvas');
+            canvas.className = 'rounded-lg block max-w-full h-auto';
+            new window.QRious({
+              element: canvas,
+              value: shareUrl,
+              size: size || 200,
+              padding: 12,
+              background: '#FFFFFF',
+              foreground: '#0F172A',
+              level: 'M'
+            });
+            container.appendChild(canvas);
+            return;
+          } catch (e) {}
+        }
+
+        container.innerHTML = `
+          <div class="p-4 text-center space-y-1">
+            <div class="text-[11px] font-bold uppercase text-slate-500">Código da Sala</div>
+            <div class="text-4xl font-black tracking-widest text-slate-900">${escapeHtml(code)}</div>
+          </div>
+        `;
+      }
+
+      function copyRoomLink() {
+        if (!roomCode) return;
+        const link = getShareUrl(roomCode);
+        let copied = false;
+
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = link;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          ta.setSelectionRange(0, 99999);
+          copied = document.execCommand('copy');
+          document.body.removeChild(ta);
+        } catch (e) {}
+
+        if (!copied && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard.writeText(link).then(() => {
+            showToast('✅ Link copiado!', 'success');
+          }).catch(() => {
+            showToast(`Código da sala: ${roomCode}`, 'info');
+          });
+          return;
+        }
+        showToast(copied ? '✅ Link copiado!' : `Código da sala: ${roomCode}`, copied ? 'success' : 'info');
+      }
+
+      function shareRoomWhatsApp() {
+        if (!roomCode) return;
+        const link = getShareUrl(roomCode);
+        const msg = `🎲 Vem jogar Sabe Tudo comigo!\nSala: ${roomCode}\nEntre direto pelo link: ${link}`;
+        window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+      }
+
+      // =========================================================================
+      // 7. MOTOR MQTT WSS ROBUSTO (EMQX PRIMÁRIO + HIVEMQ FALLBACK EM 4s)
+      // =========================================================================
+      function getStateTopic(code) {
+        return `${TOPIC_PREFIX}${code}/state`;
+      }
+
+      function getCmdTopic(code) {
+        return `${TOPIC_PREFIX}${code}/cmd`;
+      }
+
+      function disconnectMqtt() {
+        stopJoinRetryLoop();
+        showJoinSyncBanner('hide');
+        pendingJoinPlayer = null;
+        mqttConnected = false;
+        if (mqttClient) {
+          try { mqttClient.end(true); } catch (e) {}
+          mqttClient = null;
+        }
+        setSyncStatus('offline');
+      }
+
+      function connectMqttWithFallback(brokerIdx, onConnected, onAllFailed) {
+        if (typeof window.mqtt === 'undefined' || typeof window.mqtt.connect !== 'function') {
+          setSyncStatus('offline');
+          if (onAllFailed) onAllFailed();
+          return;
+        }
+        if (brokerIdx >= MQTT_BROKERS.length) {
+          setSyncStatus('offline');
+          if (onAllFailed) onAllFailed();
+          return;
+        }
+
+        const brokerUrl = MQTT_BROKERS[brokerIdx];
+        setSyncStatus('connecting');
+        let settled = false;
+
+        const client = window.mqtt.connect(brokerUrl, {
+          clientId: `${CLIENT_ID}_${brokerIdx}_${Date.now().toString(36)}`,
+          clean: true,
+          connectTimeout: 4000,
+          reconnectPeriod: 2500,
+          keepalive: 25
+        });
+        mqttClient = client;
+
+        const fallbackTimer = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            try { client.end(true); } catch (e) {}
+            connectMqttWithFallback(brokerIdx + 1, onConnected, onAllFailed);
+          }
+        }, 4000);
+
+        client.on('connect', () => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(fallbackTimer);
+          }
+          mqttConnected = true;
+          setSyncStatus('online');
+          if (onConnected) onConnected(client);
+        });
+
+        client.on('reconnect', () => {
+          mqttConnected = false;
+          setSyncStatus('connecting');
+        });
+
+        client.on('offline', () => {
+          mqttConnected = false;
+          setSyncStatus('offline');
+        });
+
+        client.on('error', () => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(fallbackTimer);
+            try { client.end(true); } catch (e) {}
+            connectMqttWithFallback(brokerIdx + 1, onConnected, onAllFailed);
+          }
+        });
+
+        client.on('message', (topic, messageBuffer) => {
+          try {
+            const raw = messageBuffer.toString();
+            if (!raw) return;
+            const data = JSON.parse(raw);
+
+            if (role === 'host' && roomCode && topic === getCmdTopic(roomCode)) {
+              handleIncomingCommand(data);
+            } else if (role === 'client' && roomCode && topic === getStateTopic(roomCode)) {
+              handleIncomingStateForClient(data);
+            }
+          } catch (e) {}
+        });
+      }
+
+      function publishState() {
+        if (role !== 'host' || !state || !roomCode) return;
+        try {
+          if (localChannel) localChannel.postMessage({ type: 'STATE', code: roomCode, state, sender: CLIENT_ID });
+        } catch (e) {}
+        if (mqttClient && mqttConnected) {
+          try {
+            mqttClient.publish(getStateTopic(roomCode), JSON.stringify(state), { retain: true, qos: 0 });
+          } catch (e) {}
+        }
+      }
+
+      function publishCommand(type, payload) {
+        if (!roomCode) return;
+        const cmd = {
+          type,
+          payload: payload || {},
+          clientId: CLIENT_ID,
+          reqId: `${CLIENT_ID}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+        };
+        try {
+          if (localChannel) localChannel.postMessage({ type: 'CMD', code: roomCode, cmd, sender: CLIENT_ID });
+        } catch (e) {}
+        if (mqttClient && mqttConnected) {
+          try {
+            mqttClient.publish(getCmdTopic(roomCode), JSON.stringify(cmd), { retain: false, qos: 0 });
+          } catch (e) {}
+        }
+      }
+
+      function startHostMqtt(code) {
+        disconnectMqtt();
+        connectMqttWithFallback(
+          0,
+          (client) => {
+            // Ao conectar ou reconectar, reinscreve em cmd e republica state com retain: true
+            client.subscribe(getCmdTopic(code), { qos: 0 }, () => {
+              publishState();
+            });
+          },
+          () => {
+            showToast('Rodando em Modo Local (sem conexão externa).', 'warning');
+          }
+        );
+      }
+
+      function handleIncomingCommand(cmd) {
+        if (!cmd || !cmd.type) return;
+
+        // PING sempre força republicação do state com retain: true
+        if (cmd.type === 'PING') {
+          publishState();
+          return;
+        }
+
+        // JOIN tem deduplicação própria por player.id (para suportar reenvios a cada 2s)
+        if (cmd.type === 'JOIN' && cmd.payload && cmd.payload.player) {
+          const incomingPlayer = cmd.payload.player;
+          const alreadyInRoom = state && state.players.some(p => p.id === incomingPlayer.id);
+          if (!alreadyInRoom) {
+            handleHostAction('JOIN', cmd.payload);
+            showToast(`📱 ${incomingPlayer.name} entrou na sala!`, 'success');
+          } else {
+            // Já está na sala: apenas republica o state para confirmar ao convidado
+            publishState();
+          }
+          return;
+        }
+
+        if (cmd.reqId) {
+          if (processedReqIds.has(cmd.reqId)) return;
+          processedReqIds.add(cmd.reqId);
+          if (processedReqIds.size > 200) {
+            processedReqIds = new Set(Array.from(processedReqIds).slice(-100));
+          }
+        }
+
+        handleHostAction(cmd.type, cmd.payload || {});
+      }
+
+      // Inicia o loop de reenvio automático de JOIN a cada 2s (timeout em 16s)
+      function startJoinRetryLoop() {
+        stopJoinRetryLoop();
+        if (!pendingJoinPlayer || !roomCode) return;
+
+        showJoinSyncBanner('syncing');
+
+        const sendJoinAttempt = () => {
+          if (!pendingJoinPlayer) {
+            stopJoinRetryLoop();
+            return;
+          }
+          publishCommand('JOIN', { player: pendingJoinPlayer });
+        };
+
+        // Envia imediatamente e repete a cada 2 segundos
+        sendJoinAttempt();
+        joinRetryInterval = setInterval(sendJoinAttempt, 2000);
+
+        // Após 16 segundos sem confirmação do anfitrião, exibe aviso + botão "Tentar Novamente"
+        joinTimeoutTimer = setTimeout(() => {
+          if (pendingJoinPlayer) {
+            stopJoinRetryLoop();
+            showJoinSyncBanner('timeout');
+          }
+        }, 16000);
+      }
+
+      function handleIncomingStateForClient(incomingState) {
+        if (!incomingState || incomingState.code !== roomCode) return;
+
+        applyState(incomingState);
+
+        // Verifica se o meu playerId já está confirmado no state.players do anfitrião
+        if (pendingJoinPlayer) {
+          const confirmed = Array.isArray(incomingState.players) &&
+            incomingState.players.some(p => p.id === pendingJoinPlayer.id);
+          if (confirmed) {
+            const confirmedName = pendingJoinPlayer.name;
+            pendingJoinPlayer = null;
+            stopJoinRetryLoop();
+            showJoinSyncBanner('hide');
+            showToast(`✅ ${confirmedName}, sua entrada foi confirmada na sala ${roomCode}!`, 'success');
+          }
+        }
+      }
+
+      function connectClientToRoom(code, playerObj) {
+        disconnectMqtt();
+        role = 'client';
+        roomCode = code;
+        myPlayerId = playerObj.id;
+        pendingJoinPlayer = playerObj;
+
+        requestWakeLock();
+        startJoinRetryLoop();
+
+        connectMqttWithFallback(
+          0,
+          (client) => {
+            client.subscribe(getStateTopic(code), { qos: 0 }, () => {
+              publishCommand('PING', {});
+              if (pendingJoinPlayer) {
+                publishCommand('JOIN', { player: pendingJoinPlayer });
+              }
+            });
+          },
+          () => {
+            // Mesmo se MQTT falhar, BroadcastChannel local pode responder
+            publishCommand('PING', {});
+          }
+        );
+      }
+
+      function dispatchAction(type, payload) {
+        if (role === 'host') {
+          handleHostAction(type, payload || {});
+        } else if (role === 'client') {
+          publishCommand(type, payload || {});
+        }
+      }
+
+      // =========================================================================
+      // 8. REGRAS DE NEGÓCIO NO HOST
+      // =========================================================================
+      function pickQuestion(ageGroup, catKey, usedIds, excludeId) {
+        const pool = (QUESTION_BANK[ageGroup] && QUESTION_BANK[ageGroup][catKey]) || [];
+        if (pool.length === 0) return null;
+
+        let available = pool.filter(q => !usedIds.includes(q.id) && q.id !== excludeId);
+        let nextUsedIds = [...usedIds];
+
+        if (available.length === 0) {
+          const poolIds = new Set(pool.map(q => q.id));
+          nextUsedIds = nextUsedIds.filter(id => !poolIds.has(id));
+          available = pool.filter(q => q.id !== excludeId);
+          if (available.length === 0) available = pool;
+        }
+
+        const picked = available[Math.floor(Math.random() * available.length)];
+        nextUsedIds.push(picked.id);
+        return { picked, nextUsedIds };
+      }
+
+      function handleHostAction(action, payload) {
+        if (!state) return;
+        const next = JSON.parse(JSON.stringify(state));
+
+        if (action === 'JOIN' && payload.player) {
+          const exists = next.players.some(p => p.id === payload.player.id);
+          if (!exists) next.players.push(payload.player);
+        }
+
+        else if (action === 'REMOVE_PLAYER' && payload.playerId) {
+          next.players = next.players.filter(p => p.id !== payload.playerId);
+          if (next.currentTurnIndex >= next.players.length) next.currentTurnIndex = 0;
+        }
+
+        else if (action === 'UPDATE_AGE' && payload.playerId && payload.ageGroup) {
+          next.players = next.players.map(p =>
+            p.id === payload.playerId ? { ...p, ageGroup: payload.ageGroup } : p
+          );
+        }
+
+        else if (action === 'START_GAME') {
+          if (next.players.length < 1) return;
+          next.status = 'playing';
+          next.currentTurnIndex = 0;
+          next.activeQuestion = null;
+          next.winnerId = null;
+        }
+
+        else if (action === 'ADJUST_POS' && next.status === 'playing' && next.players.length > 0) {
+          const idx = next.currentTurnIndex % next.players.length;
+          const delta = payload.delta || 0;
+          next.players[idx].position = Math.max(0, Math.min(41, next.players[idx].position + delta));
+          if (next.players[idx].position >= 41) {
+            next.status = 'finished';
+            next.winnerId = next.players[idx].id;
+            next.activeQuestion = null;
+          }
+        }
+
+        else if (action === 'PASS_TURN' && next.status === 'playing' && next.players.length > 0) {
+          next.currentTurnIndex = (next.currentTurnIndex + 1) % next.players.length;
+          next.activeQuestion = null;
+        }
+
+        else if (action === 'MOVE' && next.status === 'playing' && next.players.length > 0) {
+          const idx = next.currentTurnIndex % next.players.length;
+          const cur = next.players[idx];
+          const prevPos = cur.position;
+          const targetPos = typeof payload.targetPos === 'number'
+            ? Math.max(0, Math.min(41, payload.targetPos))
+            : Math.min(41, prevPos + (payload.steps || 1));
+          cur.position = targetPos;
+
+          if (targetPos >= 41) {
+            next.status = 'finished';
+            next.winnerId = cur.id;
+            next.activeQuestion = null;
+          } else {
+            const spaceCat = BOARD_SPACES[targetPos];
+            if (spaceCat === 'dado') {
+              next.activeQuestion = null;
+              next.lastNotice = `🎲 ${cur.name} caiu em "JOGA O DADO!" na casa ${targetPos}! Jogue novamente!`;
+            } else if (spaceCat === 'inicio') {
+              next.activeQuestion = null;
+            } else {
+              const res = pickQuestion(cur.ageGroup, spaceCat, next.usedIds, null);
+              if (res) {
+                next.usedIds = res.nextUsedIds;
+                next.activeQuestion = {
+                  ...res.picked,
+                  playerId: cur.id,
+                  playerName: cur.name,
+                  prevPos,
+                  targetPos,
+                  hintVisible: false
+                };
+              }
+            }
+          }
+        }
+
+        else if (action === 'DRAW_QUESTION' && next.status === 'playing' && next.players.length > 0) {
+          const idx = next.currentTurnIndex % next.players.length;
+          const cur = next.players[idx];
+          const res = pickQuestion(cur.ageGroup, payload.cat, next.usedIds, null);
+          if (res) {
+            next.usedIds = res.nextUsedIds;
+            next.activeQuestion = {
+              ...res.picked,
+              playerId: cur.id,
+              playerName: cur.name,
+              prevPos: cur.position,
+              targetPos: cur.position,
+              hintVisible: false
+            };
+          }
+        }
+
+        else if (action === 'SWAP_QUESTION' && next.activeQuestion) {
+          const aq = next.activeQuestion;
+          const res = pickQuestion(aq.age, aq.cat, next.usedIds, aq.id);
+          if (res) {
+            next.usedIds = res.nextUsedIds;
+            next.activeQuestion = {
+              ...res.picked,
+              playerId: aq.playerId,
+              playerName: aq.playerName,
+              prevPos: aq.prevPos,
+              targetPos: aq.targetPos,
+              hintVisible: false
+            };
+          }
+        }
+
+        else if (action === 'REVEAL_HINT' && next.activeQuestion) {
+          next.activeQuestion.hintVisible = !next.activeQuestion.hintVisible;
+        }
+
+        else if (action === 'SCORE' && next.activeQuestion && next.players.length > 0) {
+          const idx = next.currentTurnIndex % next.players.length;
+          const cur = next.players[idx];
+          const aq = next.activeQuestion;
+          const isCorrect = Boolean(payload.isCorrect);
+
+          if (isCorrect) {
+            cur.correctCount = (cur.correctCount || 0) + 1;
+          } else {
+            cur.position = aq.prevPos;
+          }
+
+          const cat = CATEGORIES[aq.cat] || CATEGORIES.variedades;
+          next.history.push({
+            playerName: cur.name,
+            catName: cat.name,
+            catIcon: cat.icon,
+            correct: isCorrect,
+            ts: Date.now()
+          });
+          if (next.history.length > 20) next.history = next.history.slice(-20);
+
+          next.currentTurnIndex = (idx + 1) % next.players.length;
+          next.activeQuestion = null;
+        }
+
+        else if (action === 'RESTART_GAME') {
+          next.players = next.players.map(p => ({ ...p, position: 0, correctCount: 0 }));
+          next.status = 'playing';
+          next.currentTurnIndex = 0;
+          next.history = [];
+          next.activeQuestion = null;
+          next.winnerId = null;
+        }
+
+        applyState(next);
+        publishState();
+      }
+
+      // =========================================================================
+      // 9. CRIAÇÃO DE SALAS, MODO TV E TELA CHEIA NATIVA
+      // =========================================================================
+      function toggleTvMode(forceState) {
+        isTvMode = typeof forceState === 'boolean' ? forceState : !isTvMode;
+        document.body.classList.toggle('tv-mode', isTvMode);
+        const btn = document.getElementById('btn-toggle-tv');
+        if (btn) btn.textContent = isTvMode ? '📱 Modo Celular' : '📺 Modo TV';
+        if (state) applyState(state);
+      }
+
+      function toggleFullscreen() {
+        try {
+          if (!document.fullscreenElement) {
+            const req = document.documentElement.requestFullscreen?.();
+            if (req && typeof req.catch === 'function') {
+              req.catch(() => {
+                showToast('Pressione F11 no teclado para ativar a Tela Cheia.', 'info');
+              });
+            }
+          } else {
+            document.exitFullscreen?.();
+          }
+        } catch (e) {
+          showToast('Pressione F11 no teclado para ativar a Tela Cheia.', 'info');
+        }
+      }
+
+      function createTvRoomInstant() {
+        disconnectMqtt();
+        role = 'host';
+        roomCode = generate4DigitCode();
+        myPlayerId = null;
+
+        const initialState = {
+          code: roomCode,
+          isTvHosted: true,
+          status: 'lobby',
+          players: [],
+          currentTurnIndex: 0,
+          usedIds: [],
+          history: [],
+          activeQuestion: null,
+          winnerId: null,
+          lastNotice: ''
+        };
+
+        requestWakeLock();
+        toggleTvMode(true);
+        applyState(initialState);
+        showToast(`📺 Telão pronto! Sala ${roomCode} criada.`, 'success');
+        startHostMqtt(roomCode);
+      }
+
+      // =========================================================================
+      // 10. MODAL DE CADASTRO
+      // =========================================================================
+      function renderColorOptions() {
+        const container = document.getElementById('setup-color-options');
+        const takenColors = (setupMode === 'local' && state) ? state.players.map(p => p.color) : [];
+        container.innerHTML = PAWN_COLORS.map(c => {
+          const isSelected = selectedSetupColor === c.id;
+          const isTaken = takenColors.includes(c.id);
+          return `
+            <button type="button" data-color="${c.id}"
+              class="color-btn p-2.5 rounded-xl border flex items-center gap-2 transition ${isSelected ? 'border-emerald-400 bg-slate-800 ring-2 ring-emerald-500/40' : 'border-slate-700 bg-slate-900'} ${isTaken ? 'opacity-50' : ''}">
+              <span class="w-4 h-4 rounded-full ${c.tw} shrink-0 border border-white/40"></span>
+              <span class="text-xs font-bold text-slate-200 truncate">${c.name}</span>
+            </button>
+          `;
+        }).join('');
+      }
+
+      function selectSetupAge(age) {
+        selectedSetupAge = age;
+        document.querySelectorAll('.age-btn').forEach(btn => {
+          const active = btn.dataset.age === age;
+          btn.className = `age-btn p-2.5 rounded-xl text-left transition ${active ? 'border-2 border-emerald-500 bg-emerald-500/15' : 'border border-slate-700 bg-slate-900'}`;
+        });
+      }
+
+      function openSetupModal(mode) {
+        setupMode = mode;
+        const title = document.getElementById('modal-setup-title');
+        const btn = document.getElementById('btn-confirm-setup');
+        document.getElementById('setup-name').value = '';
+
+        if (mode === 'create') {
+          title.textContent = 'Criar Sala no Celular — Seu Cadastro';
+          btn.textContent = 'Criar Sala e Gerar QR Code';
+        } else if (mode === 'join') {
+          const code = document.getElementById('input-join-code').value.replace(/\D/g, '').slice(0, 4);
+          if (code.length !== 4) {
+            showToast('Digite o código de 4 números da sala.', 'warning');
+            return;
+          }
+          title.textContent = `Entrar na Sala ${code}`;
+          btn.textContent = `Entrar na Sala ${code}`;
+        } else {
+          title.textContent = 'Adicionar Jogador Local (sem celular)';
+          btn.textContent = 'Adicionar à Sala';
+        }
+
+        if (state && mode === 'local') {
+          const taken = state.players.map(p => p.color);
+          const free = PAWN_COLORS.find(c => !taken.includes(c.id));
+          if (free) selectedSetupColor = free.id;
+        }
+
+        selectSetupAge(selectedSetupAge);
+        renderColorOptions();
+        document.getElementById('modal-setup').classList.remove('hidden');
+        setTimeout(() => document.getElementById('setup-name').focus(), 60);
+      }
+
+      function closeSetupModal() {
+        document.getElementById('modal-setup').classList.add('hidden');
+      }
+
+      function submitSetupForm() {
+        const name = document.getElementById('setup-name').value.trim();
+        if (!name) {
+          showToast('Digite o nome do jogador.', 'warning');
+          return;
+        }
+
+        const newPlayer = {
+          id: setupMode === 'local' ? ('p-loc-' + Math.random().toString(36).slice(2, 9)) : getOrCreateSessionPlayerId(),
+          name,
+          ageGroup: selectedSetupAge,
+          color: selectedSetupColor,
+          position: 0,
+          correctCount: 0,
+          isLocalExtra: setupMode === 'local'
+        };
+
+        if (setupMode === 'create') {
+          disconnectMqtt();
+          role = 'host';
+          roomCode = generate4DigitCode();
+          myPlayerId = newPlayer.id;
+
+          const initialState = {
+            code: roomCode,
+            isTvHosted: false,
+            status: 'lobby',
+            players: [newPlayer],
+            currentTurnIndex: 0,
+            usedIds: [],
+            history: [],
+            activeQuestion: null,
+            winnerId: null,
+            lastNotice: ''
+          };
+
+          closeSetupModal();
+          requestWakeLock();
+          applyState(initialState);
+          showToast(`Sala ${roomCode} criada!`, 'success');
+          startHostMqtt(roomCode);
+        } else if (setupMode === 'join') {
+          const code = document.getElementById('input-join-code').value.replace(/\D/g, '').slice(0, 4);
+          closeSetupModal();
+          connectClientToRoom(code, newPlayer);
+        } else if (setupMode === 'local') {
+          closeSetupModal();
+          dispatchAction('JOIN', { player: newPlayer });
+          showToast(`${name} adicionado à sala!`, 'success');
+        }
+      }
+
+      // =========================================================================
+      // 11. RENDERIZAÇÃO REATIVA
+      // =========================================================================
+      function applyState(newState) {
+        if (!newState) return;
+        const prevQId = state && state.activeQuestion ? state.activeQuestion.id : null;
+        const prevNotice = state ? state.lastNotice : '';
+        state = newState;
+
+        if (state.lastNotice && state.lastNotice !== prevNotice) {
+          showToast(state.lastNotice, 'warning');
+        }
+
+        document.getElementById('header-room-badge').textContent = `SALA ${state.code}`;
+        document.getElementById('header-room-badge').classList.remove('hidden');
+        document.getElementById('btn-toggle-tv').classList.remove('hidden');
+        document.getElementById('btn-fullscreen').classList.remove('hidden');
+        document.getElementById('btn-show-qr-top').classList.remove('hidden');
+        document.getElementById('btn-leave-room').classList.remove('hidden');
+
+        document.getElementById('view-home').classList.add('hidden');
+
+        if (state.status === 'lobby') {
+          document.getElementById('view-lobby').classList.remove('hidden');
+          document.getElementById('view-game').classList.add('hidden');
+          document.getElementById('modal-question').classList.add('hidden');
+          document.getElementById('modal-victory').classList.add('hidden');
+          renderLobby();
+        } else {
+          document.getElementById('view-lobby').classList.add('hidden');
+          document.getElementById('view-game').classList.remove('hidden');
+          renderGameHeader();
+          renderBoard();
+          renderScoreboardAndHistory();
+
+          if (state.status === 'finished') {
+            document.getElementById('modal-question').classList.add('hidden');
+            document.getElementById('tv-question-panel').classList.add('hidden');
+            document.getElementById('tv-idle-card').classList.add('hidden');
+            renderVictoryModal();
+          } else {
+            document.getElementById('modal-victory').classList.add('hidden');
+            if (state.activeQuestion) {
+              if (prevQId !== state.activeQuestion.id) {
+                localAntiCheatUnlocked = false;
+              }
+              renderQuestionUI();
+            } else {
+              document.getElementById('modal-question').classList.add('hidden');
+              document.getElementById('tv-question-panel').classList.add('hidden');
+              const idleCard = document.getElementById('tv-idle-card');
+              idleCard.classList.toggle('hidden', !isTvMode);
+              if (isTvMode) {
+                document.getElementById('tv-idle-room-code').textContent = state.code;
+                renderQrCode('qrcode-tv-idle-box', state.code, 140);
+              }
+            }
+          }
+        }
+      }
+
+      function renderLobby() {
+        document.getElementById('lobby-room-code').textContent = state.code;
+        document.getElementById('lobby-share-url').value = getShareUrl(state.code);
+        renderQrCode('qrcode-lobby-box', state.code, isTvMode ? 224 : 196);
+        document.getElementById('lobby-player-count').textContent = state.players.length;
+
+        const isHost = role === 'host';
+        const list = document.getElementById('lobby-players-list');
+
+        if (state.players.length === 0) {
+          list.innerHTML = `<div class="p-5 rounded-xl bg-slate-900/60 border border-dashed border-slate-700 text-center text-xs sm:text-sm text-slate-400">Escaneie o QR Code com os celulares para entrar direto na sala <strong>${escapeHtml(state.code)}</strong>, ou clique em <strong>+ Jogador Local</strong>.</div>`;
+        } else {
+          list.innerHTML = state.players.map((p, idx) => {
+            const colorObj = PAWN_COLORS.find(c => c.id === p.color) || PAWN_COLORS[0];
+            const ageObj = AGE_GROUPS[p.ageGroup] || AGE_GROUPS['30-49'];
+            const isHostPlayer = !state.isTvHosted && idx === 0;
+            const canEdit = isHost || p.id === myPlayerId;
+            const ageOptionsHtml = Object.entries(AGE_GROUPS).map(([key, val]) =>
+              `<option value="${key}" ${p.ageGroup === key ? 'selected' : ''}>${val.label}</option>`
+            ).join('');
+
+            return `
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl bg-slate-900/80 border border-slate-700/80">
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="w-9 h-9 rounded-full ${colorObj.tw} flex items-center justify-center font-black text-white text-sm border-2 border-white/30 shrink-0">
+                    ${escapeHtml(p.name.charAt(0).toUpperCase())}
+                  </div>
+                  <div class="min-w-0">
+                    <div class="text-sm font-bold text-white truncate flex items-center gap-1.5">
+                      ${escapeHtml(p.name)}
+                      ${isHostPlayer ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold">Anfitrião</span>' : ''}
+                      ${p.id === myPlayerId ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-bold">Você</span>' : ''}
+                    </div>
+                    <div class="text-[11px] text-slate-400">Peão ${colorObj.name}</div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2">
+                  ${canEdit ? `
+                    <select data-age-player="${p.id}" class="lobby-age-select px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-xs font-semibold text-slate-200 focus:outline-none focus:border-emerald-500">
+                      ${ageOptionsHtml}
+                    </select>
+                  ` : `
+                    <span class="px-2 py-1 rounded-lg border text-[11px] font-bold ${ageObj.badgeClass}">${ageObj.short}</span>
+                  `}
+                  ${isHost ? `
+                    <button type="button" data-remove-player="${p.id}" class="lobby-remove-btn p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 text-xs" title="Remover">✕</button>
+                  ` : ''}
+                </div>
+              </div>
+            `;
+          }).join('');
+        }
+
+        document.getElementById('btn-start-game').classList.toggle('hidden', !isHost);
+        document.getElementById('lobby-waiting-host-msg').classList.toggle('hidden', isHost);
+      }
+
+      function renderGameHeader() {
+        const players = state.players;
+        if (!players || players.length === 0) return;
+        const curIdx = state.currentTurnIndex % players.length;
+        const nextIdx = (curIdx + 1) % players.length;
+        const cur = players[curIdx];
+        const next = players[nextIdx];
+
+        const curColor = PAWN_COLORS.find(c => c.id === cur.color) || PAWN_COLORS[0];
+        const nextColor = PAWN_COLORS.find(c => c.id === next.color) || PAWN_COLORS[0];
+        const curAgeObj = AGE_GROUPS[cur.ageGroup] || AGE_GROUPS['30-49'];
+        const nextAgeObj = AGE_GROUPS[next.ageGroup] || AGE_GROUPS['30-49'];
+
+        const curPawn = document.getElementById('turn-current-pawn');
+        curPawn.className = `w-12 h-12 rounded-full ${curColor.tw} flex items-center justify-center font-black text-white text-lg shadow-md shrink-0 border-2 border-white/40`;
+        curPawn.textContent = cur.name.charAt(0).toUpperCase();
+
+        document.getElementById('turn-current-name').textContent = cur.name;
+        const curAgeEl = document.getElementById('turn-current-age');
+        curAgeEl.textContent = curAgeObj.label;
+        curAgeEl.className = `px-2 py-0.5 rounded-md border text-[11px] font-bold ${curAgeObj.badgeClass}`;
+        document.getElementById('turn-current-pos').textContent = cur.position === 0 ? 'INÍCIO' : (cur.position >= 41 ? 'FIM' : `Casa ${cur.position}`);
+
+        const nextPawn = document.getElementById('turn-next-pawn');
+        nextPawn.className = `w-9 h-9 rounded-full ${nextColor.tw} flex items-center justify-center font-bold text-white text-sm shrink-0 border border-white/30`;
+        nextPawn.textContent = next.name.charAt(0).toUpperCase();
+        document.getElementById('turn-next-name').textContent = players.length > 1 ? next.name : `${cur.name} (Solo)`;
+        document.getElementById('turn-next-age').textContent = nextAgeObj.short;
+
+        document.getElementById('turn-order-strip').innerHTML = players.map((p, idx) => {
+          const c = PAWN_COLORS.find(col => col.id === p.color) || PAWN_COLORS[0];
+          const isCurrent = idx === curIdx;
+          return `
+            <div class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border shrink-0 text-xs transition ${isCurrent ? 'bg-emerald-500/20 border-emerald-500 text-white font-extrabold' : 'bg-slate-900/70 border-slate-700 text-slate-300 font-medium'}">
+              <span class="w-3 h-3 rounded-full ${c.tw} border border-white/40"></span>
+              <span>${escapeHtml(p.name)}</span>
+              <span class="text-[10px] opacity-75">(${p.position})</span>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderBoard() {
+        const grid = document.getElementById('board-grid');
+        const players = state.players;
+        const curPlayer = players[state.currentTurnIndex % players.length];
+
+        grid.innerHTML = BOARD_SPACES.map((catKey, index) => {
+          const cat = CATEGORIES[catKey];
+          const pawnsHere = players.filter(p => p.position === index);
+          const isCurHere = curPlayer && curPlayer.position === index;
+          const label = index === 0 ? 'INÍCIO' : (index === 41 ? 'FIM' : index);
+          const pawnsHtml = pawnsHere.map(p => {
+            const c = PAWN_COLORS.find(col => col.id === p.color) || PAWN_COLORS[0];
+            return `<span class="tv-pawn-chip w-5 h-5 rounded-full ${c.tw} border-2 border-white text-[9px] font-black text-white flex items-center justify-center shadow" title="${escapeHtml(p.name)}">${escapeHtml(p.name.charAt(0).toUpperCase())}</span>`;
+          }).join('');
+
+          return `
+            <button type="button" data-space="${index}"
+              class="board-space-btn tv-board-cell relative p-2 rounded-xl border text-left flex flex-col justify-between min-h-[60px] transition active:scale-95 hover:brightness-110 ${cat.softBg} ${cat.border} ${isCurHere ? 'ring-2 ring-white shadow-lg' : ''}">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-[10px] font-black ${catKey === 'dado' ? 'text-slate-200' : 'text-white'}">${label}</span>
+                <span class="text-sm leading-none">${cat.icon}</span>
+              </div>
+              <div class="flex flex-wrap gap-1 mt-1 min-h-[20px]">
+                ${pawnsHtml}
+              </div>
+            </button>
+          `;
+        }).join('');
+      }
+
+      function renderScoreboardAndHistory() {
+        const sbEl = document.getElementById('live-scoreboard-list');
+        const histEl = document.getElementById('live-history-list');
+        if (!sbEl || !histEl || !state) return;
+
+        const sorted = [...state.players].sort((a, b) => (b.position - a.position) || ((b.correctCount || 0) - (a.correctCount || 0)));
+        sbEl.innerHTML = sorted.map((p, idx) => {
+          const c = PAWN_COLORS.find(col => col.id === p.color) || PAWN_COLORS[0];
+          const ageObj = AGE_GROUPS[p.ageGroup] || AGE_GROUPS['30-49'];
+          return `
+            <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-900/70 border border-slate-800 text-xs">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="font-black text-emerald-400 w-4">${idx + 1}º</span>
+                <span class="w-3 h-3 rounded-full ${c.tw} shrink-0"></span>
+                <span class="font-bold text-white truncate">${escapeHtml(p.name)}</span>
+                <span class="text-[10px] text-slate-400 hidden sm:inline">(${ageObj.short})</span>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="text-slate-300 font-semibold">Casa ${p.position}</span>
+                <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-bold">${p.correctCount || 0} ✓</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        const hist = state.history || [];
+        if (hist.length === 0) {
+          histEl.innerHTML = `<p class="text-slate-500 italic">Nenhuma rodada finalizada ainda.</p>`;
+        } else {
+          histEl.innerHTML = [...hist].reverse().map(item => `
+            <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900/60 border border-slate-800/80">
+              <span class="truncate text-slate-200">
+                <strong>${escapeHtml(item.playerName)}</strong> • ${item.catIcon} ${item.catName}
+              </span>
+              <span class="shrink-0 font-bold ${item.correct ? 'text-emerald-400' : 'text-rose-400'}">
+                ${item.correct ? '✅ Acertou' : '❌ Errou'}
+              </span>
+            </div>
+          `).join('');
+        }
+      }
+
+      function renderQuestionUI() {
+        const aq = state.activeQuestion;
+        if (!aq) return;
+
+        const cat = CATEGORIES[aq.cat] || CATEGORIES.variedades;
+        const ageObj = AGE_GROUPS[aq.age] || AGE_GROUPS['30-49'];
+        const players = state.players;
+        const curIdx = state.currentTurnIndex % players.length;
+        const nextPlayer = players[(curIdx + 1) % players.length];
+        const readerName = players.length > 1 ? nextPlayer.name : 'Mediador';
+
+        // MODO TV: pergunta gigante na coluna direita, resposta SEMPRE oculta
+        if (isTvMode) {
+          document.getElementById('modal-question').classList.add('hidden');
+          document.getElementById('tv-idle-card').classList.add('hidden');
+          const tvPanel = document.getElementById('tv-question-panel');
+
+          document.getElementById('tv-q-header').className = `px-5 py-3.5 flex items-center justify-between gap-2 text-white ${cat.bg}`;
+          document.getElementById('tv-q-icon').textContent = cat.icon;
+          document.getElementById('tv-q-cat').textContent = cat.name;
+          document.getElementById('tv-q-meta').textContent = `Para: ${aq.playerName} • ${ageObj.label}`;
+          document.getElementById('tv-q-move').textContent = `Casa ${aq.prevPos} → ${aq.targetPos}`;
+          document.getElementById('tv-q-text').textContent = aq.q;
+          document.getElementById('tv-q-reader').textContent = readerName;
+
+          document.getElementById('tv-q-hint-text').textContent = aq.h || '';
+          document.getElementById('tv-q-hint-box').classList.toggle('hidden', !aq.hintVisible);
+
+          tvPanel.classList.remove('hidden');
+          return;
+        }
+
+        // MODO CELULAR
+        document.getElementById('tv-question-panel').classList.add('hidden');
+        document.getElementById('tv-idle-card').classList.add('hidden');
+        document.getElementById('q-header-bar').className = `px-5 py-4 flex items-center justify-between text-white ${cat.bg}`;
+        document.getElementById('q-cat-icon').textContent = cat.icon;
+        document.getElementById('q-cat-name').textContent = cat.name;
+        document.getElementById('q-player-meta').textContent = `Para: ${aq.playerName}`;
+        document.getElementById('q-move-info').textContent = `Casa ${aq.prevPos} → ${aq.targetPos}`;
+        document.getElementById('q-reader-name').textContent = readerName;
+        document.getElementById('q-age-badge').textContent = ageObj.short;
+        document.getElementById('q-question-text').textContent = aq.q;
+        document.getElementById('q-answer-text').textContent = aq.a;
+        document.getElementById('q-hint-text').textContent = aq.h || '';
+        document.getElementById('q-hint-box').classList.toggle('hidden', !aq.hintVisible);
+
+        // Anti-Cola: oculta a resposta no celular do jogador da vez (a menos que clique em "Sou o Leitor / Ver Resposta")
+        const isMyTurn = Boolean(myPlayerId && aq.playerId === myPlayerId && !localAntiCheatUnlocked);
+
+        document.getElementById('q-anticheat-shield').classList.toggle('hidden', !isMyTurn);
+        document.getElementById('q-reader-controls').classList.toggle('hidden', isMyTurn);
+        document.getElementById('q-judge-footer').classList.toggle('hidden', isMyTurn);
+
+        document.getElementById('modal-question').classList.remove('hidden');
+      }
+
+      function renderVictoryModal() {
+        const winner = state.players.find(p => p.id === state.winnerId) || state.players[0];
+        document.getElementById('victory-winner-name').textContent = winner ? winner.name : 'Campeão';
+        const sorted = [...state.players].sort((a, b) => (b.correctCount || 0) - (a.correctCount || 0));
+        document.getElementById('victory-ranking-list').innerHTML = sorted.map((p, idx) => {
+          const c = PAWN_COLORS.find(col => col.id === p.color) || PAWN_COLORS[0];
+          return `
+            <div class="flex items-center justify-between text-xs py-1.5 border-b border-slate-800 last:border-0">
+              <div class="flex items-center gap-2">
+                <span class="font-black text-emerald-400 w-4">${idx + 1}º</span>
+                <span class="w-3 h-3 rounded-full ${c.tw}"></span>
+                <span class="font-bold text-white">${escapeHtml(p.name)}</span>
+              </div>
+              <span class="font-bold text-slate-300">${p.correctCount || 0} acertos</span>
+            </div>
+          `;
+        }).join('');
+        document.getElementById('modal-victory').classList.remove('hidden');
+      }
+
+      function leaveRoomNow() {
+        document.getElementById('modal-confirm-leave').classList.add('hidden');
+        disconnectMqtt();
+        releaseWakeLock();
+        role = null;
+        roomCode = null;
+        myPlayerId = null;
+        state = null;
+        isTvMode = false;
+
+        document.body.classList.remove('tv-mode');
+        document.getElementById('tv-question-panel').classList.add('hidden');
+        document.getElementById('tv-idle-card').classList.add('hidden');
+        document.getElementById('header-room-badge').classList.add('hidden');
+        document.getElementById('btn-toggle-tv').classList.add('hidden');
+        document.getElementById('btn-fullscreen').classList.add('hidden');
+        document.getElementById('btn-show-qr-top').classList.add('hidden');
+        document.getElementById('btn-leave-room').classList.add('hidden');
+        document.getElementById('view-lobby').classList.add('hidden');
+        document.getElementById('view-game').classList.add('hidden');
+        document.getElementById('modal-question').classList.add('hidden');
+        document.getElementById('modal-victory').classList.add('hidden');
+        document.getElementById('view-home').classList.remove('hidden');
+      }
+
+      // =========================================================================
+      // 12. REGISTRO DE TODOS OS EVENTOS
+      // =========================================================================
+      function bindAllEvents() {
+        // Botão Tentar Novamente no banner de sync do convidado
+        document.getElementById('btn-retry-join').addEventListener('click', () => {
+          if (pendingJoinPlayer && roomCode) {
+            connectClientToRoom(roomCode, pendingJoinPlayer);
+          }
+        });
+
+        // Cabeçalho
+        document.getElementById('btn-toggle-tv').addEventListener('click', () => toggleTvMode());
+        document.getElementById('btn-fullscreen').addEventListener('click', toggleFullscreen);
+        document.getElementById('btn-show-qr-top').addEventListener('click', () => {
+          if (!roomCode) return;
+          document.getElementById('modal-qr-code-text').textContent = roomCode;
+          document.getElementById('modal-share-url').value = getShareUrl(roomCode);
+          document.getElementById('modal-qr').classList.remove('hidden');
+          renderQrCode('qrcode-modal-box', roomCode, 200);
+        });
+        document.getElementById('btn-leave-room').addEventListener('click', () => {
+          document.getElementById('modal-confirm-leave').classList.remove('hidden');
+        });
+
+        // Home
+        document.getElementById('btn-create-tv-room').addEventListener('click', createTvRoomInstant);
+        document.getElementById('btn-open-create-modal').addEventListener('click', () => openSetupModal('create'));
+        document.getElementById('btn-open-join-modal').addEventListener('click', () => openSetupModal('join'));
+
+        // Lobby
+        document.getElementById('btn-copy-link-lobby').addEventListener('click', copyRoomLink);
+        document.getElementById('btn-share-wa-lobby').addEventListener('click', shareRoomWhatsApp);
+        document.getElementById('btn-add-local-lobby').addEventListener('click', () => openSetupModal('local'));
+        document.getElementById('btn-start-game').addEventListener('click', () => {
+          if (!state || state.players.length < 1) {
+            showToast('Adicione pelo menos 1 jogador antes de iniciar!', 'warning');
+            return;
+          }
+          dispatchAction('START_GAME');
+          showToast('🚀 Partida iniciada! Boa sorte!', 'success');
+        });
+
+        const lobbyList = document.getElementById('lobby-players-list');
+        lobbyList.addEventListener('change', (e) => {
+          const select = e.target.closest('.lobby-age-select');
+          if (!select) return;
+          dispatchAction('UPDATE_AGE', { playerId: select.dataset.agePlayer, ageGroup: select.value });
+          showToast('Faixa etária atualizada!', 'success');
+        });
+        lobbyList.addEventListener('click', (e) => {
+          const btn = e.target.closest('.lobby-remove-btn');
+          if (!btn) return;
+          dispatchAction('REMOVE_PLAYER', { playerId: btn.dataset.removePlayer });
+        });
+
+        // Controles da Partida
+        document.getElementById('btn-add-local-game').addEventListener('click', () => openSetupModal('local'));
+        document.getElementById('btn-pos-minus').addEventListener('click', () => dispatchAction('ADJUST_POS', { delta: -1 }));
+        document.getElementById('btn-pos-plus').addEventListener('click', () => dispatchAction('ADJUST_POS', { delta: 1 }));
+        document.getElementById('btn-pass-turn').addEventListener('click', () => dispatchAction('PASS_TURN'));
+
+        document.getElementById('dice-buttons-grid').addEventListener('click', (e) => {
+          const btn = e.target.closest('.dice-btn');
+          if (btn) dispatchAction('MOVE', { steps: parseInt(btn.dataset.dice, 10) });
+        });
+
+        document.getElementById('btn-roll-virtual').addEventListener('click', () => {
+          const icon = document.getElementById('virtual-dice-icon');
+          icon.classList.remove('animate-dice');
+          void icon.offsetWidth;
+          icon.classList.add('animate-dice');
+          const val = Math.floor(Math.random() * 6) + 1;
+          showToast(`🎲 Dado Virtual: você tirou ${val}!`, 'info');
+          setTimeout(() => dispatchAction('MOVE', { steps: val }), 380);
+        });
+
+        document.getElementById('quick-cat-bar').addEventListener('click', (e) => {
+          const btn = e.target.closest('.quick-cat-btn');
+          if (btn) dispatchAction('DRAW_QUESTION', { cat: btn.dataset.cat });
+        });
+
+        document.getElementById('board-grid').addEventListener('click', (e) => {
+          const btn = e.target.closest('.board-space-btn');
+          if (btn) dispatchAction('MOVE', { targetPos: parseInt(btn.dataset.space, 10) });
+        });
+
+        // Painel TV
+        document.getElementById('btn-tv-swap').addEventListener('click', () => dispatchAction('SWAP_QUESTION'));
+        document.getElementById('btn-tv-hint').addEventListener('click', () => dispatchAction('REVEAL_HINT'));
+        document.getElementById('btn-tv-wrong').addEventListener('click', () => dispatchAction('SCORE', { isCorrect: false }));
+        document.getElementById('btn-tv-correct').addEventListener('click', () => dispatchAction('SCORE', { isCorrect: true }));
+
+        // Modal Setup
+        document.getElementById('btn-close-setup').addEventListener('click', closeSetupModal);
+        document.getElementById('btn-confirm-setup').addEventListener('click', submitSetupForm);
+        document.getElementById('setup-age-options').addEventListener('click', (e) => {
+          const btn = e.target.closest('.age-btn');
+          if (btn) selectSetupAge(btn.dataset.age);
+        });
+        document.getElementById('setup-color-options').addEventListener('click', (e) => {
+          const btn = e.target.closest('.color-btn');
+          if (btn) {
+            selectedSetupColor = btn.dataset.color;
+            renderColorOptions();
+          }
+        });
+
+        // Modal Pergunta (Celular)
+        document.getElementById('btn-unlock-anticheat').addEventListener('click', () => {
+          localAntiCheatUnlocked = true;
+          renderQuestionUI();
+        });
+        document.getElementById('btn-show-hint').addEventListener('click', () => dispatchAction('REVEAL_HINT'));
+        document.getElementById('btn-swap-question').addEventListener('click', () => dispatchAction('SWAP_QUESTION'));
+        document.getElementById('btn-judge-wrong').addEventListener('click', () => dispatchAction('SCORE', { isCorrect: false }));
+        document.getElementById('btn-judge-correct').addEventListener('click', () => dispatchAction('SCORE', { isCorrect: true }));
+
+        // Modal QR
+        document.getElementById('btn-close-qr').addEventListener('click', () => {
+          document.getElementById('modal-qr').classList.add('hidden');
+        });
+        document.getElementById('btn-copy-link-modal').addEventListener('click', copyRoomLink);
+        document.getElementById('btn-share-wa-modal').addEventListener('click', shareRoomWhatsApp);
+
+        // Modal Vitória
+        document.getElementById('btn-play-again').addEventListener('click', () => {
+          dispatchAction('RESTART_GAME');
+          showToast('🔄 Nova partida iniciada! Peões no INÍCIO.', 'success');
+        });
+
+        // Modal Sair
+        document.getElementById('btn-cancel-leave').addEventListener('click', () => {
+          document.getElementById('modal-confirm-leave').classList.add('hidden');
+        });
+        document.getElementById('btn-confirm-leave').addEventListener('click', leaveRoomNow);
+      }
+
+      // =========================================================================
+      // 13. LEITURA AUTOMÁTICA DE ?sala=XXXX E #sala=XXXX (QR CODE DIRETO)
+      // =========================================================================
+      function checkUrlRoomParam() {
+        try {
+          const params = new URLSearchParams(window.location.search);
+          let sala = params.get('sala');
+          if (!sala && window.location.hash) {
+            const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+            sala = hashParams.get('sala');
+          }
+          if (sala) {
+            const digits = sala.replace(/\D/g, '').slice(0, 4);
+            if (digits.length === 4) {
+              document.getElementById('input-join-code').value = digits;
+              showToast(`Convite detectado para a sala ${digits}!`, 'info');
+              openSetupModal('join');
+            }
+          }
+        } catch (e) {}
+      }
+
+      document.addEventListener('DOMContentLoaded', () => {
+        bindAllEvents();
+        checkUrlRoomParam();
+      });
+    })();
+  </script>
+</body>
+</html>
