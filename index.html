@@ -1,0 +1,1335 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Sabe Tudo — Companheiro Híbrido</title>
+  <script src="https://unpkg.com/mqtt@4.3.7/dist/mqtt.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="perguntas.js"></script>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #131c31;
+      --surface-2: #1e293b;
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #10b981;
+      --primary-dark: #0f766e;
+      --accent: #14b8a6;
+      --danger: #ef4444;
+      --warn: #f59e0b;
+      --radius: 16px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at top right, #132a3a 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.45;
+      overflow-x: hidden;
+    }
+
+    .hidden { display: none !important; }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(11, 17, 32, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+      font-size: 16px;
+      color: #022c22;
+      box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+    }
+
+    .brand h1 { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; }
+    .brand small { display: block; font-size: 11px; color: var(--muted); }
+
+    .status-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      cursor: default;
+    }
+
+    .badge.online { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.4); }
+    .badge.connecting { color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); }
+    .badge.offline { color: #fca5a5; border-color: rgba(239, 68, 68, 0.5); cursor: pointer; }
+    .badge.wake { color: #5eead4; border-color: rgba(20, 184, 166, 0.35); }
+
+    main {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 18px 14px 40px;
+    }
+
+    /* Cards & Buttons */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      margin-bottom: 16px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    }
+
+    .card h2 { font-size: 18px; margin-bottom: 6px; }
+    .card p.desc { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 14px 16px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: transform 0.12s ease, opacity 0.15s ease, background 0.15s ease;
+      color: var(--text);
+      background: var(--surface-2);
+    }
+
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: linear-gradient(135deg, var(--primary), var(--primary-dark)); color: #022c22; }
+    .btn-secondary { background: var(--surface-2); border-color: var(--border); }
+    .btn-danger { background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.45); color: #fecaca; }
+    .btn-warn { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.45); color: #fde68a; }
+    .btn-sm { width: auto; padding: 8px 12px; font-size: 13px; border-radius: 10px; }
+
+    .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .btn-row > .btn { flex: 1; min-width: 130px; }
+
+    input[type="text"], input[type="tel"] {
+      width: 100%;
+      padding: 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #0b1324;
+      color: var(--text);
+      font-size: 16px;
+      outline: none;
+    }
+
+    input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18); }
+
+    .code-input {
+      text-align: center;
+      font-size: 30px !important;
+      font-weight: 900;
+      letter-spacing: 0.3em;
+      margin-bottom: 12px;
+    }
+
+    /* Alert Banner */
+    .alert {
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      margin-bottom: 14px;
+      border: 1px solid;
+    }
+    .alert-danger { background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.45); color: #fecaca; }
+    .alert-info { background: rgba(20, 184, 166, 0.15); border-color: rgba(20, 184, 166, 0.4); color: #99f6e4; }
+
+    /* Lobby */
+    .room-banner {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 16px;
+      align-items: center;
+    }
+
+    @media (max-width: 640px) {
+      .room-banner { grid-template-columns: 1fr; text-align: center; }
+      .qr-box { margin: 0 auto; }
+    }
+
+    .room-code-big {
+      font-size: clamp(40px, 9vw, 68px);
+      font-weight: 900;
+      letter-spacing: 0.18em;
+      color: var(--primary);
+      line-height: 1.05;
+      margin: 6px 0;
+    }
+
+    .qr-box {
+      background: #ffffff;
+      padding: 10px;
+      border-radius: 14px;
+      width: 168px;
+      height: 168px;
+      display: grid;
+      place-items: center;
+    }
+
+    .player-list {
+      display: grid;
+      gap: 10px;
+      margin: 14px 0;
+    }
+
+    .player-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+
+    .player-item.active-turn {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.28);
+      background: rgba(16, 185, 129, 0.1);
+    }
+
+    .player-left { display: flex; align-items: center; gap: 10px; }
+    .pawn-dot { width: 18px; height: 18px; border-radius: 50%; flex-shrink: 0; border: 2px solid rgba(255,255,255,0.7); }
+    .player-meta { font-size: 12px; color: var(--muted); }
+    .score-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.18);
+      color: #6ee7b7;
+      font-weight: 800;
+      font-size: 13px;
+    }
+
+    /* Categories Grid */
+    .cat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-top: 12px;
+    }
+    @media (min-width: 640px) {
+      .cat-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+
+    .cat-btn {
+      padding: 16px 12px;
+      border-radius: 14px;
+      border: 1px solid rgba(255,255,255,0.14);
+      color: #fff;
+      font-weight: 800;
+      font-size: 15px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      transition: transform 0.12s ease;
+    }
+    .cat-btn:active { transform: scale(0.97); }
+    .cat-btn span.ico { font-size: 24px; }
+
+    /* Question Card */
+    .question-box {
+      background: linear-gradient(160deg, #162238, #0f172a);
+      border: 1px solid rgba(20, 184, 166, 0.35);
+      border-radius: 18px;
+      padding: 20px;
+    }
+
+    .q-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+
+    .q-pill {
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      background: rgba(255,255,255,0.12);
+    }
+
+    .q-text {
+      font-size: clamp(20px, 4.2vw, 30px);
+      font-weight: 800;
+      line-height: 1.3;
+      margin: 14px 0 18px;
+    }
+
+    .hint-box {
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      color: #fde68a;
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-size: 14px;
+      margin-bottom: 14px;
+    }
+
+    .answer-box {
+      background: rgba(16, 185, 129, 0.16);
+      border: 1px solid rgba(16, 185, 129, 0.5);
+      color: #a7f3d0;
+      padding: 14px 16px;
+      border-radius: 12px;
+      font-size: 18px;
+      font-weight: 800;
+      margin-bottom: 14px;
+    }
+
+    .anti-spoiler {
+      background: rgba(148, 163, 184, 0.12);
+      border: 1px dashed var(--border);
+      color: var(--muted);
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      text-align: center;
+      margin-bottom: 14px;
+    }
+
+    /* TV Mode (16:9 layout) */
+    body.tv-mode main {
+      max-width: 1320px;
+      display: grid;
+      grid-template-columns: 1.6fr 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+    body.tv-mode .tv-full-span { grid-column: 1 / -1; }
+    body.tv-mode .q-text { font-size: clamp(28px, 3vw, 44px); }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.82);
+      backdrop-filter: blur(6px);
+      display: grid;
+      place-items: center;
+      padding: 16px;
+      z-index: 100;
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 440px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      max-height: 92vh;
+      overflow-y: auto;
+    }
+
+    .modal h3 { font-size: 18px; margin-bottom: 12px; }
+    .field-label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin: 12px 0 6px; text-transform: uppercase; letter-spacing: 0.05em; }
+
+    .age-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .chip {
+      padding: 10px 6px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0b1324;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+    }
+
+    .chip.selected {
+      background: rgba(16, 185, 129, 0.2);
+      border-color: var(--primary);
+      color: #6ee7b7;
+    }
+
+    .color-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .color-swatch {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 3px solid transparent;
+      cursor: pointer;
+    }
+    .color-swatch.selected { border-color: #fff; transform: scale(1.12); box-shadow: 0 0 0 3px rgba(16,185,129,0.5); }
+
+    /* Toast */
+    #toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0f172a;
+      color: #fff;
+      border: 1px solid var(--primary);
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 700;
+      z-index: 200;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.45);
+      max-width: 92vw;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-logo">ST</div>
+      <div>
+        <h1>Sabe Tudo</h1>
+        <small id="question-count-label">Carregando banco...</small>
+      </div>
+    </div>
+    <div class="status-group">
+      <span id="wake-badge" class="badge wake hidden">🔒 Tela ativa</span>
+      <span id="mqtt-badge" class="badge connecting" onclick="manualReconnect()">🟡 Conectando (EMQX)...</span>
+    </div>
+  </header>
+
+  <main>
+    <div id="missing-db-alert" class="alert alert-danger hidden tv-full-span">
+      <strong>⚠️ Banco de perguntas não encontrado!</strong> Certifique-se de subir o arquivo <code>perguntas.js</code> na mesma pasta do <code>index.html</code> no GitHub.
+    </div>
+
+    <!-- HOME VIEW -->
+    <section id="view-home" class="tv-full-span">
+      <div class="card">
+        <h2>🚪 Entrar em uma Sala</h2>
+        <p class="desc">Digite o código de 4 dígitos exibido na TV ou no celular do anfitrião.</p>
+        <input id="join-code-input" class="code-input" type="tel" maxlength="4" inputmode="numeric" placeholder="0000" />
+        <div id="join-status" class="alert alert-info hidden"></div>
+        <button id="btn-join-room" class="btn btn-primary" onclick="startJoinFlow()">Entrar na Sala</button>
+      </div>
+
+      <div class="card">
+        <h2>🎲 Criar Nova Sala</h2>
+        <p class="desc">Crie a sala neste aparelho para gerenciar as rodadas, o placar e o QR Code dos jogadores.</p>
+        <div class="btn-row">
+          <button class="btn btn-primary" onclick="createRoom(false)">📱 Criar Sala no Celular</button>
+          <button class="btn btn-secondary" onclick="createRoom(true)">📺 Criar em Modo TV (16:9)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- LOBBY VIEW -->
+    <section id="view-lobby" class="hidden tv-full-span">
+      <div class="card">
+        <div class="room-banner">
+          <div>
+            <small style="color: var(--muted); font-weight: 700; text-transform: uppercase;">Código da Sala</small>
+            <div id="lobby-room-code" class="room-code-big">0000</div>
+            <p class="desc" style="margin-bottom: 12px;">Escaneie o QR Code ou digite os 4 números no celular.</p>
+            <div class="btn-row">
+              <button class="btn btn-secondary btn-sm" onclick="copyInviteLink()">📋 Copiar Link</button>
+              <button class="btn btn-secondary btn-sm" onclick="shareWhatsApp()">💬 WhatsApp</button>
+              <button class="btn btn-secondary btn-sm" onclick="toggleTvMode()">📺 Modo TV</button>
+              <button class="btn btn-secondary btn-sm" onclick="toggleFullscreen()">⛶ Tela Cheia</button>
+            </div>
+          </div>
+          <div class="qr-box"><div id="qrcode"></div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <h2>👥 Jogadores na Sala (<span id="lobby-player-count">0</span>)</h2>
+          <button id="btn-add-local" class="btn btn-secondary btn-sm hidden" onclick="openSetupModal('local')">+ Jogador Local</button>
+        </div>
+        <div id="lobby-players" class="player-list"></div>
+        <div class="btn-row" style="margin-top: 14px;">
+          <button id="btn-start-game" class="btn btn-primary hidden" onclick="startGame()">▶️ Iniciar Partida</button>
+          <button class="btn btn-danger btn-sm" onclick="leaveRoom()">Sair da Sala</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- GAME VIEW -->
+    <section id="view-game-main" class="hidden">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom: 10px;">
+          <span class="badge" style="color:#6ee7b7;">Sala <strong id="game-room-code">0000</strong></span>
+          <div style="display:flex; gap:6px;">
+            <button class="btn btn-secondary btn-sm" onclick="toggleTvMode()">📺 TV</button>
+            <button class="btn btn-secondary btn-sm" onclick="toggleFullscreen()">⛶</button>
+            <button id="btn-back-lobby" class="btn btn-secondary btn-sm hidden" onclick="returnToLobby()">👥 Lobby</button>
+          </div>
+        </div>
+
+        <div id="turn-banner" style="padding:12px 14px; border-radius:12px; background:var(--surface-2); margin-bottom:14px; display:flex; align-items:center; justify-content:space-between; gap:10px;">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span id="turn-pawn" class="pawn-dot"></span>
+            <div>
+              <small style="color:var(--muted); display:block;">Vez de jogar</small>
+              <strong id="turn-name" style="font-size:18px;">—</strong>
+            </div>
+          </div>
+          <span id="turn-age" class="badge">—</span>
+        </div>
+
+        <!-- CATEGORY PICKER -->
+        <div id="phase-pick">
+          <p class="desc" style="margin-bottom:8px;">Escolha a categoria da casa em que o peão caiu no tabuleiro:</p>
+          <div id="cat-grid" class="cat-grid"></div>
+          <button class="btn btn-secondary" style="margin-top:10px;" onclick="requestDrawQuestion('RANDOM')">🎲 Sortear Categoria Aleatória</button>
+        </div>
+
+        <!-- ACTIVE QUESTION -->
+        <div id="phase-question" class="hidden">
+          <div class="question-box">
+            <div class="q-header">
+              <span id="q-category-pill" class="q-pill">Categoria</span>
+              <span id="q-age-pill" class="q-pill">Faixa</span>
+            </div>
+            <div id="q-text" class="q-text">—</div>
+
+            <div id="q-hint-box" class="hint-box hidden"></div>
+            <div id="q-answer-box" class="answer-box hidden"></div>
+            <div id="q-antisp-box" class="anti-spoiler hidden"></div>
+
+            <div class="btn-row" style="margin-bottom:10px;">
+              <button class="btn btn-warn btn-sm" onclick="requestToggleHint()">💡 Ver Dica</button>
+              <button class="btn btn-secondary btn-sm" onclick="requestSwapQuestion()">🔄 Trocar Pergunta</button>
+              <button id="btn-reveal-answer" class="btn btn-secondary btn-sm" onclick="requestRevealAnswer()">👁️ Revelar Resposta</button>
+            </div>
+
+            <div id="judge-controls" class="btn-row">
+              <button class="btn btn-primary" onclick="requestAnswerResult(true)">✅ Acertou (+1)</button>
+              <button class="btn btn-danger" onclick="requestAnswerResult(false)">❌ Errou</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCOREBOARD SIDEBAR -->
+    <section id="view-game-side" class="hidden">
+      <div class="card">
+        <h2>🏆 Placar da Mesa</h2>
+        <p class="desc" id="remaining-pool-info">Perguntas disponíveis</p>
+        <div id="game-scoreboard" class="player-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- PLAYER SETUP MODAL -->
+  <div id="modal-setup" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3 id="setup-title">Entrar na Sala</h3>
+      <label class="field-label" for="setup-name">Seu Nome</label>
+      <input id="setup-name" type="text" maxlength="20" placeholder="Ex: Rafael, Bruno..." />
+
+      <label class="field-label">Faixa Etária (calibra a dificuldade)</label>
+      <div id="setup-age-grid" class="age-grid"></div>
+
+      <label class="field-label">Cor do Peão no Tabuleiro</label>
+      <div id="setup-colors" class="color-row"></div>
+
+      <div id="setup-sync-msg" class="alert alert-info hidden" style="margin-top:12px;"></div>
+
+      <div class="btn-row" style="margin-top: 16px;">
+        <button class="btn btn-secondary" onclick="closeSetupModal()">Cancelar</button>
+        <button id="btn-setup-submit" class="btn btn-primary" onclick="submitSetupForm()">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden"></div>
+
+  <script>
+    // ====== CONFIGURAÇÃO FIXA DE SERVIDOR ÚNICO (EMQX WSS) ======
+    const MQTT_BROKER = 'wss://broker.emqx.io:8084/mqtt';
+    const TOPIC_PREFIX = 'sabetudo/v4/room/';
+
+    const AGE_GROUPS = [
+      { id: '5-8', label: '5–8 anos' },
+      { id: '9-12', label: '9–12 anos' },
+      { id: '13-17', label: '13–17 anos' },
+      { id: '18-29', label: '18–29 anos' },
+      { id: '30-49', label: '30–49 anos' },
+      { id: '50+', label: '50+ anos' }
+    ];
+
+    const CATEGORIES = [
+      { id: 'Entretenimento', ico: '🎬', bg: 'linear-gradient(135deg,#ec4899,#be185d)' },
+      { id: 'Ciências', ico: '🔬', bg: 'linear-gradient(135deg,#10b981,#047857)' },
+      { id: 'História', ico: '🏛️', bg: 'linear-gradient(135deg,#f59e0b,#b45309)' },
+      { id: 'Esportes', ico: '⚽', bg: 'linear-gradient(135deg,#3b82f6,#1d4ed8)' },
+      { id: 'Mundo', ico: '🌍', bg: 'linear-gradient(135deg,#06b6d4,#0e7490)' },
+      { id: 'Variedades', ico: '💡', bg: 'linear-gradient(135deg,#8b5cf6,#6d28d9)' }
+    ];
+
+    const PAWN_COLORS = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#a855f7', '#ec4899', '#14b8a6', '#f97316'];
+
+    // ====== ESTADO GLOBAL ======
+    let mqttClient = null;
+    let mqttConnected = false;
+    let role = null; // 'host' | 'guest'
+    let roomCode = null;
+    let state = null;
+    let myPlayerId = sessionStorage.getItem('st_player_id') || ('p_' + Math.random().toString(36).slice(2, 9));
+    sessionStorage.setItem('st_player_id', myPlayerId);
+
+    let setupMode = 'guest'; // 'host' | 'guest' | 'local'
+    let selectedAge = '30-49';
+    let selectedColor = PAWN_COLORS[0];
+    let pendingTvMode = false;
+    let localReveal = false;
+
+    let pingTimer = null;
+    let joinRetryTimer = null;
+    let joinTimeoutTimer = null;
+    let wakeLock = null;
+    let qrInstance = null;
+
+    // ====== INICIALIZAÇÃO ======
+    window.addEventListener('DOMContentLoaded', () => {
+      initQuestionCount();
+      renderCategoryButtons();
+      renderSetupOptions();
+      connectMQTT();
+      checkUrlRoomParam();
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        if (roomCode) requestWakeLock();
+        if (mqttClient && !mqttConnected) {
+          mqttClient.reconnect();
+        } else if (role === 'host' && state && mqttConnected) {
+          publishState();
+        }
+      }
+    });
+
+    function initQuestionCount() {
+      const db = window.SABETUDO_QUESTIONS;
+      if (!db) {
+        document.getElementById('missing-db-alert').classList.remove('hidden');
+        document.getElementById('question-count-label').textContent = 'perguntas.js ausente';
+        return;
+      }
+      let total = 0;
+      Object.values(db).forEach(cats => Object.values(cats).forEach(arr => total += arr.length));
+      document.getElementById('question-count-label').textContent = `${total} perguntas • 6 faixas etárias`;
+    }
+
+    function checkUrlRoomParam() {
+      const params = new URLSearchParams(window.location.search);
+      const sala = (params.get('sala') || '').replace(/\D/g, '').slice(0, 4);
+      if (sala.length === 4) {
+        document.getElementById('join-code-input').value = sala;
+        const waitAndJoin = setInterval(() => {
+          if (mqttConnected) {
+            clearInterval(waitAndJoin);
+            startJoinFlow();
+          }
+        }, 300);
+        setTimeout(() => clearInterval(waitAndJoin), 8000);
+      }
+    }
+
+    // ====== WAKE LOCK (TELA ATIVA) ======
+    async function requestWakeLock() {
+      if (!('wakeLock' in navigator)) return;
+      try {
+        wakeLock = await navigator.wakeLock.request('screen');
+        document.getElementById('wake-badge').classList.remove('hidden');
+        wakeLock.addEventListener('release', () => {
+          document.getElementById('wake-badge').classList.add('hidden');
+        });
+      } catch (e) {}
+    }
+
+    // ====== MQTT (SERVIDOR ÚNICO FIXO EMQX) ======
+    function updateMqttBadge(status) {
+      const el = document.getElementById('mqtt-badge');
+      el.className = 'badge ' + status;
+      if (status === 'online') el.textContent = '🟢 Online (EMQX)';
+      else if (status === 'connecting') el.textContent = '🟡 Conectando (EMQX)...';
+      else el.textContent = '🔴 Offline (Toque p/ reconectar)';
+    }
+
+    function connectMQTT() {
+      if (typeof mqtt === 'undefined') {
+        updateMqttBadge('offline');
+        showToast('Erro ao carregar biblioteca MQTT.');
+        return;
+      }
+      updateMqttBadge('connecting');
+      const clientId = 'st_' + Math.random().toString(16).slice(2, 10) + '_' + Date.now().toString(36);
+      mqttClient = mqtt.connect(MQTT_BROKER, {
+        clientId,
+        clean: true,
+        connectTimeout: 8000,
+        reconnectPeriod: 2000,
+        keepalive: 30
+      });
+
+      mqttClient.on('connect', () => {
+        mqttConnected = true;
+        updateMqttBadge('online');
+        if (role === 'host' && roomCode) {
+          mqttClient.subscribe(TOPIC_PREFIX + roomCode + '/cmd', { qos: 1 });
+          if (state) publishState();
+        } else if (role === 'guest' && roomCode) {
+          mqttClient.subscribe(TOPIC_PREFIX + roomCode + '/state', { qos: 1 });
+        }
+      });
+
+      mqttClient.on('reconnect', () => {
+        mqttConnected = false;
+        updateMqttBadge('connecting');
+      });
+
+      mqttClient.on('offline', () => {
+        mqttConnected = false;
+        updateMqttBadge('offline');
+      });
+
+      mqttClient.on('error', () => {
+        mqttConnected = false;
+        updateMqttBadge('offline');
+      });
+
+      mqttClient.on('message', (topic, payload) => {
+        let msg;
+        try { msg = JSON.parse(payload.toString()); } catch (e) { return; }
+        if (role === 'host' && topic === TOPIC_PREFIX + roomCode + '/cmd') {
+          handleHostCommand(msg);
+        } else if (role === 'guest' && topic === TOPIC_PREFIX + roomCode + '/state') {
+          handleGuestState(msg);
+        }
+      });
+    }
+
+    function manualReconnect() {
+      if (mqttConnected) return;
+      updateMqttBadge('connecting');
+      if (mqttClient) mqttClient.reconnect();
+      else connectMQTT();
+    }
+
+    function publishState() {
+      if (!mqttClient || !mqttConnected || !roomCode || !state) return;
+      state.updatedAt = Date.now();
+      mqttClient.publish(TOPIC_PREFIX + roomCode + '/state', JSON.stringify(state), { retain: true, qos: 1 });
+    }
+
+    function sendCmd(obj) {
+      if (!mqttClient || !mqttConnected || !roomCode) return;
+      mqttClient.publish(TOPIC_PREFIX + roomCode + '/cmd', JSON.stringify(obj), { qos: 1 });
+    }
+
+    // ====== CRIAÇÃO DE SALA (HOST) ======
+    function createRoom(tvMode) {
+      if (!window.SABETUDO_QUESTIONS) {
+        showToast('Suba o arquivo perguntas.js junto com o index.html!');
+        return;
+      }
+      if (!mqttConnected) {
+        showToast('Aguarde ficar Online (EMQX) para criar a sala.');
+        manualReconnect();
+        return;
+      }
+      pendingTvMode = !!tvMode;
+      if (tvMode) {
+        finalizeHostRoom(null);
+      } else {
+        openSetupModal('host');
+      }
+    }
+
+    function finalizeHostRoom(firstPlayer) {
+      role = 'host';
+      roomCode = String(Math.floor(1000 + Math.random() * 9000));
+      state = {
+        code: roomCode,
+        phase: 'lobby', // 'lobby' | 'game'
+        players: firstPlayer ? [firstPlayer] : [],
+        turnIndex: 0,
+        currentQuestion: null,
+        hintVisible: false,
+        answerRevealed: false,
+        usedKeys: [],
+        updatedAt: Date.now()
+      };
+
+      if (pendingTvMode) document.body.classList.add('tv-mode');
+      requestWakeLock();
+
+      mqttClient.subscribe(TOPIC_PREFIX + roomCode + '/cmd', { qos: 1 }, () => {
+        publishState();
+      });
+
+      renderAll();
+      showToast(`Sala ${roomCode} criada!`);
+    }
+
+    // ====== ENTRADA NA SALA (GUEST) ======
+    function startJoinFlow() {
+      const code = document.getElementById('join-code-input').value.replace(/\D/g, '');
+      if (code.length !== 4) {
+        showToast('Digite os 4 dígitos da sala.');
+        return;
+      }
+      if (!mqttConnected) {
+        showToast('Aguarde conectar ao servidor EMQX...');
+        manualReconnect();
+        return;
+      }
+
+      clearJoinTimers();
+      role = 'guest';
+      roomCode = code;
+      state = null;
+      requestWakeLock();
+
+      const statusEl = document.getElementById('join-status');
+      statusEl.textContent = `Procurando sala ${code} no servidor EMQX...`;
+      statusEl.className = 'alert alert-info';
+      statusEl.classList.remove('hidden');
+      document.getElementById('btn-join-room').disabled = true;
+
+      mqttClient.subscribe(TOPIC_PREFIX + roomCode + '/state', { qos: 1 }, () => {
+        sendCmd({ type: 'PING', ts: Date.now() });
+        pingTimer = setInterval(() => {
+          sendCmd({ type: 'PING', ts: Date.now() });
+        }, 2000);
+      });
+
+      joinTimeoutTimer = setTimeout(() => {
+        if (!state) {
+          clearJoinTimers();
+          document.getElementById('btn-join-room').disabled = false;
+          statusEl.className = 'alert alert-danger';
+          statusEl.textContent = `Sala ${code} não encontrada. Verifique se o código está correto e se o anfitrião está 🟢 Online (EMQX).`;
+          role = null;
+          roomCode = null;
+        }
+      }, 10000);
+    }
+
+    function clearJoinTimers() {
+      if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+      if (joinRetryTimer) { clearInterval(joinRetryTimer); joinRetryTimer = null; }
+      if (joinTimeoutTimer) { clearTimeout(joinTimeoutTimer); joinTimeoutTimer = null; }
+    }
+
+    function handleGuestState(newState) {
+      if (!newState || newState.code !== roomCode) return;
+      const firstContact = !state;
+      state = newState;
+
+      if (firstContact) {
+        clearInterval(pingTimer); pingTimer = null;
+        clearTimeout(joinTimeoutTimer); joinTimeoutTimer = null;
+        document.getElementById('join-status').classList.add('hidden');
+        document.getElementById('btn-join-room').disabled = false;
+
+        const alreadyIn = state.players.some(p => p.id === myPlayerId);
+        if (!alreadyIn) {
+          openSetupModal('guest');
+        }
+      }
+
+      // Se estava aguardando confirmação do JOIN
+      if (joinRetryTimer && state.players.some(p => p.id === myPlayerId)) {
+        clearInterval(joinRetryTimer);
+        joinRetryTimer = null;
+        clearTimeout(joinTimeoutTimer);
+        joinTimeoutTimer = null;
+        closeSetupModal();
+        showToast('Você entrou na sala!');
+      }
+
+      localReveal = false;
+      renderAll();
+    }
+
+    // ====== PROCESSAMENTO DE COMANDOS NO HOST ======
+    function handleHostCommand(msg) {
+      if (!state || !msg || !msg.type) return;
+
+      if (msg.type === 'PING') {
+        publishState();
+        return;
+      }
+
+      if (msg.type === 'JOIN' && msg.player && msg.player.id) {
+        const exists = state.players.find(p => p.id === msg.player.id);
+        if (!exists) {
+          state.players.push({
+            id: msg.player.id,
+            name: String(msg.player.name || 'Jogador').slice(0, 20),
+            age: msg.player.age || '30-49',
+            color: msg.player.color || PAWN_COLORS[0],
+            score: 0
+          });
+          showToast(`${msg.player.name} entrou na sala!`);
+        }
+        publishState();
+        renderAll();
+        return;
+      }
+
+      if (msg.type === 'ACTION') {
+        executeGameAction(msg.action, msg.payload);
+      }
+    }
+
+    // ====== MODAL DE CADASTRO DE JOGADOR ======
+    function renderSetupOptions() {
+      const ageGrid = document.getElementById('setup-age-grid');
+      ageGrid.innerHTML = AGE_GROUPS.map(g =>
+        `<button type="button" class="chip ${g.id === selectedAge ? 'selected' : ''}" onclick="selectAge('${g.id}')">${g.label}</button>`
+      ).join('');
+
+      const colorRow = document.getElementById('setup-colors');
+      colorRow.innerHTML = PAWN_COLORS.map(c =>
+        `<button type="button" class="color-swatch ${c === selectedColor ? 'selected' : ''}" style="background:${c}" onclick="selectColor('${c}')"></button>`
+      ).join('');
+    }
+
+    function selectAge(id) { selectedAge = id; renderSetupOptions(); }
+    function selectColor(c) { selectedColor = c; renderSetupOptions(); }
+
+    function openSetupModal(mode) {
+      setupMode = mode;
+      const title = document.getElementById('setup-title');
+      const btn = document.getElementById('btn-setup-submit');
+      document.getElementById('setup-sync-msg').classList.add('hidden');
+      btn.disabled = false;
+
+      if (mode === 'host') {
+        title.textContent = 'Seu Cadastro (Anfitrião)';
+        btn.textContent = 'Criar Sala';
+      } else if (mode === 'guest') {
+        title.textContent = `Entrar na Sala ${roomCode}`;
+        btn.textContent = 'Entrar na Sala';
+      } else {
+        title.textContent = 'Adicionar Jogador Local';
+        btn.textContent = 'Adicionar';
+      }
+
+      if (state) {
+        const used = state.players.map(p => p.color);
+        const free = PAWN_COLORS.find(c => !used.includes(c));
+        if (free) selectedColor = free;
+      }
+
+      document.getElementById('setup-name').value = '';
+      renderSetupOptions();
+      document.getElementById('modal-setup').classList.remove('hidden');
+      setTimeout(() => document.getElementById('setup-name').focus(), 100);
+    }
+
+    function closeSetupModal() {
+      if (joinRetryTimer) { clearInterval(joinRetryTimer); joinRetryTimer = null; }
+      document.getElementById('modal-setup').classList.add('hidden');
+    }
+
+    function submitSetupForm() {
+      const name = document.getElementById('setup-name').value.trim();
+      if (!name) { showToast('Digite o nome do jogador.'); return; }
+
+      if (setupMode === 'host') {
+        const hostPlayer = { id: myPlayerId, name, age: selectedAge, color: selectedColor, score: 0 };
+        closeSetupModal();
+        finalizeHostRoom(hostPlayer);
+        return;
+      }
+
+      if (setupMode === 'local' && role === 'host') {
+        state.players.push({
+          id: 'loc_' + Math.random().toString(36).slice(2, 8),
+          name, age: selectedAge, color: selectedColor, score: 0
+        });
+        publishState();
+        renderAll();
+        closeSetupModal();
+        return;
+      }
+
+      if (setupMode === 'guest') {
+        const guestPlayer = { id: myPlayerId, name, age: selectedAge, color: selectedColor, score: 0 };
+        const syncMsg = document.getElementById('setup-sync-msg');
+        syncMsg.textContent = 'Sincronizando entrada com o anfitrião...';
+        syncMsg.className = 'alert alert-info';
+        syncMsg.classList.remove('hidden');
+        document.getElementById('btn-setup-submit').disabled = true;
+
+        sendCmd({ type: 'JOIN', player: guestPlayer });
+        joinRetryTimer = setInterval(() => {
+          sendCmd({ type: 'JOIN', player: guestPlayer });
+        }, 2000);
+
+        joinTimeoutTimer = setTimeout(() => {
+          if (joinRetryTimer) {
+            clearInterval(joinRetryTimer); joinRetryTimer = null;
+            syncMsg.className = 'alert alert-danger';
+            syncMsg.textContent = 'O anfitrião não confirmou. Verifique se a tela dele está aberta e tente novamente.';
+            document.getElementById('btn-setup-submit').disabled = false;
+          }
+        }, 14000);
+      }
+    }
+
+    // ====== LÓGICA DO JOGO ======
+    function renderCategoryButtons() {
+      const grid = document.getElementById('cat-grid');
+      grid.innerHTML = CATEGORIES.map(c =>
+        `<button class="cat-btn" style="background:${c.bg}" onclick="requestDrawQuestion('${c.id}')">
+          <span class="ico">${c.ico}</span><span>${c.id}</span>
+        </button>`
+      ).join('');
+    }
+
+    function startGame() {
+      if (role !== 'host') return;
+      if (state.players.length === 0) {
+        showToast('Adicione pelo menos 1 jogador para começar.');
+        return;
+      }
+      state.phase = 'game';
+      state.turnIndex = 0;
+      state.currentQuestion = null;
+      publishState();
+      renderAll();
+    }
+
+    function returnToLobby() {
+      if (role !== 'host') return;
+      state.phase = 'lobby';
+      state.currentQuestion = null;
+      publishState();
+      renderAll();
+    }
+
+    function removePlayer(id) {
+      if (role !== 'host') return;
+      state.players = state.players.filter(p => p.id !== id);
+      if (state.turnIndex >= state.players.length) state.turnIndex = 0;
+      publishState();
+      renderAll();
+    }
+
+    function dispatchAction(action, payload) {
+      if (role === 'host') executeGameAction(action, payload);
+      else sendCmd({ type: 'ACTION', action, payload });
+    }
+
+    function requestDrawQuestion(catId) { dispatchAction('DRAW', { catId }); }
+    function requestSwapQuestion() { dispatchAction('SWAP', {}); }
+    function requestToggleHint() { dispatchAction('HINT', {}); }
+    function requestRevealAnswer() {
+      if (document.body.classList.contains('tv-mode') || role === 'host') {
+        dispatchAction('REVEAL', {});
+      } else {
+        localReveal = !localReveal;
+        renderGame();
+      }
+    }
+    function requestAnswerResult(correct) { dispatchAction('RESULT', { correct }); }
+
+    function executeGameAction(action, payload) {
+      if (!state || !window.SABETUDO_QUESTIONS) return;
+      const player = state.players[state.turnIndex];
+      if (!player) return;
+
+      if (action === 'DRAW' || action === 'SWAP') {
+        let cat = action === 'SWAP' && state.currentQuestion ? state.currentQuestion.category : payload.catId;
+        if (cat === 'RANDOM') {
+          cat = CATEGORIES[Math.floor(Math.random() * CATEGORIES.length)].id;
+        }
+        const age = player.age;
+        const list = (window.SABETUDO_QUESTIONS[age] && window.SABETUDO_QUESTIONS[age][cat]) || [];
+        if (!list.length) return;
+
+        let available = list.map((item, idx) => ({ item, key: `${age}|${cat}|${idx}` }))
+          .filter(x => !state.usedKeys.includes(x.key));
+
+        if (!available.length) {
+          // Reseta apenas essa combinação quando acabar
+          state.usedKeys = state.usedKeys.filter(k => !k.startsWith(`${age}|${cat}|`));
+          available = list.map((item, idx) => ({ item, key: `${age}|${cat}|${idx}` }));
+        }
+
+        const picked = available[Math.floor(Math.random() * available.length)];
+        state.usedKeys.push(picked.key);
+        state.currentQuestion = {
+          category: cat,
+          age,
+          q: picked.item.q,
+          a: picked.item.a,
+          hint: picked.item.hint
+        };
+        state.hintVisible = false;
+        state.answerRevealed = false;
+      } else if (action === 'HINT') {
+        state.hintVisible = !state.hintVisible;
+      } else if (action === 'REVEAL') {
+        state.answerRevealed = true;
+      } else if (action === 'RESULT') {
+        if (payload.correct) player.score = (player.score || 0) + 1;
+        state.currentQuestion = null;
+        state.hintVisible = false;
+        state.answerRevealed = false;
+        state.turnIndex = (state.turnIndex + 1) % state.players.length;
+      }
+
+      publishState();
+      renderAll();
+    }
+
+    // ====== RENDERIZAÇÃO ======
+    function renderAll() {
+      const home = document.getElementById('view-home');
+      const lobby = document.getElementById('view-lobby');
+      const gameMain = document.getElementById('view-game-main');
+      const gameSide = document.getElementById('view-game-side');
+
+      if (!state) {
+        home.classList.remove('hidden');
+        lobby.classList.add('hidden');
+        gameMain.classList.add('hidden');
+        gameSide.classList.add('hidden');
+        return;
+      }
+
+      home.classList.add('hidden');
+      if (state.phase === 'lobby') {
+        lobby.classList.remove('hidden');
+        gameMain.classList.add('hidden');
+        gameSide.classList.add('hidden');
+        renderLobby();
+      } else {
+        lobby.classList.add('hidden');
+        gameMain.classList.remove('hidden');
+        gameSide.classList.remove('hidden');
+        renderGame();
+      }
+    }
+
+    function getShareUrl() {
+      return window.location.origin + window.location.pathname + '?sala=' + roomCode;
+    }
+
+    function renderLobby() {
+      document.getElementById('lobby-room-code').textContent = state.code;
+      document.getElementById('lobby-player-count').textContent = state.players.length;
+
+      const isHost = role === 'host';
+      document.getElementById('btn-add-local').classList.toggle('hidden', !isHost);
+      document.getElementById('btn-start-game').classList.toggle('hidden', !isHost);
+
+      const qrEl = document.getElementById('qrcode');
+      if (qrEl.dataset.code !== state.code && typeof QRCode !== 'undefined') {
+        qrEl.innerHTML = '';
+        qrEl.dataset.code = state.code;
+        qrInstance = new QRCode(qrEl, { text: getShareUrl(), width: 148, height: 148, correctLevel: QRCode.CorrectLevel.M });
+      }
+
+      const listEl = document.getElementById('lobby-players');
+      if (!state.players.length) {
+        listEl.innerHTML = `<p class="desc" style="text-align:center; padding:12px;">Aguardando jogadores escanearem o QR Code...</p>`;
+        return;
+      }
+
+      listEl.innerHTML = state.players.map(p => `
+        <div class="player-item">
+          <div class="player-left">
+            <span class="pawn-dot" style="background:${p.color}"></span>
+            <div>
+              <strong>${escapeHtml(p.name)} ${p.id === myPlayerId ? '(Você)' : ''}</strong>
+              <div class="player-meta">Faixa ${p.age} anos</div>
+            </div>
+          </div>
+          ${isHost ? `<button class="btn btn-danger btn-sm" onclick="removePlayer('${p.id}')">✕</button>` : ''}
+        </div>
+      `).join('');
+    }
+
+    function renderGame() {
+      document.getElementById('game-room-code').textContent = state.code;
+      document.getElementById('btn-back-lobby').classList.toggle('hidden', role !== 'host');
+
+      const active = state.players[state.turnIndex];
+      if (active) {
+        document.getElementById('turn-pawn').style.background = active.color;
+        document.getElementById('turn-name').textContent = active.name;
+        document.getElementById('turn-age').textContent = `Faixa ${active.age} anos`;
+      }
+
+      const phasePick = document.getElementById('phase-pick');
+      const phaseQ = document.getElementById('phase-question');
+
+      if (!state.currentQuestion) {
+        phasePick.classList.remove('hidden');
+        phaseQ.classList.add('hidden');
+      } else {
+        phasePick.classList.add('hidden');
+        phaseQ.classList.remove('hidden');
+        const cq = state.currentQuestion;
+        document.getElementById('q-category-pill').textContent = cq.category;
+        document.getElementById('q-age-pill').textContent = `Faixa ${cq.age} anos`;
+        document.getElementById('q-text').textContent = cq.q;
+
+        const hintEl = document.getElementById('q-hint-box');
+        hintEl.textContent = '💡 Dica: ' + cq.hint;
+        hintEl.classList.toggle('hidden', !state.hintVisible);
+
+        const isMyTurn = active && active.id === myPlayerId;
+        const isTv = document.body.classList.contains('tv-mode');
+        const showAnswer = state.answerRevealed || (localReveal && !isMyTurn && !isTv);
+
+        const ansEl = document.getElementById('q-answer-box');
+        const antiEl = document.getElementById('q-antisp-box');
+        const revealBtn = document.getElementById('btn-reveal-answer');
+
+        if (showAnswer) {
+          ansEl.textContent = '✅ Resposta: ' + cq.a;
+          ansEl.classList.remove('hidden');
+          antiEl.classList.add('hidden');
+        } else {
+          ansEl.classList.add('hidden');
+          antiEl.classList.remove('hidden');
+          antiEl.textContent = isMyTurn
+            ? '🙈 É a sua vez! Responda em voz alta (resposta oculta para evitar cola).'
+            : (isTv ? '📺 Modo TV: resposta oculta na tela grande até ser revelada.' : '🔒 Resposta oculta. Toque em "Revelar Resposta" para conferir.');
+        }
+
+        revealBtn.classList.toggle('hidden', isMyTurn && !isTv);
+        revealBtn.textContent = showAnswer ? '🙈 Ocultar' : '👁️ Revelar Resposta';
+      }
+
+      // Scoreboard
+      const sorted = [...state.players].sort((a, b) => (b.score || 0) - (a.score || 0));
+      document.getElementById('game-scoreboard').innerHTML = sorted.map((p, idx) => {
+        const isCurrent = active && p.id === active.id;
+        return `
+          <div class="player-item ${isCurrent ? 'active-turn' : ''}">
+            <div class="player-left">
+              <span class="pawn-dot" style="background:${p.color}"></span>
+              <div>
+                <strong>${idx === 0 && p.score > 0 ? '👑 ' : ''}${escapeHtml(p.name)}</strong>
+                <div class="player-meta">${p.age} anos ${isCurrent ? '• Jogando agora' : ''}</div>
+              </div>
+            </div>
+            <span class="score-pill">${p.score || 0} pts</span>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('remaining-pool-info').textContent =
+        `Usadas nesta partida: ${state.usedKeys.length} perguntas`;
+    }
+
+    // ====== UTILITÁRIOS ======
+    function copyInviteLink() {
+      const url = getShareUrl();
+      navigator.clipboard?.writeText(url).then(() => showToast('Link copiado!')).catch(() => showToast(url));
+    }
+
+    function shareWhatsApp() {
+      const txt = encodeURIComponent(`Vem jogar Sabe Tudo! Entra direto na sala ${roomCode}: ${getShareUrl()}`);
+      window.open(`https://wa.me/?text=${txt}`, '_blank');
+    }
+
+    function toggleTvMode() {
+      document.body.classList.toggle('tv-mode');
+      renderAll();
+    }
+
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => showToast('Use F11 para tela cheia.'));
+      } else {
+        document.exitFullscreen?.();
+      }
+    }
+
+    function leaveRoom() {
+      clearJoinTimers();
+      if (mqttClient && roomCode) {
+        mqttClient.unsubscribe(TOPIC_PREFIX + roomCode + '/cmd');
+        mqttClient.unsubscribe(TOPIC_PREFIX + roomCode + '/state');
+      }
+      role = null;
+      roomCode = null;
+      state = null;
+      document.body.classList.remove('tv-mode');
+      renderAll();
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+  </script>
+</body>
+</html>
